@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api/client";
 import {
   BikeIcon,
@@ -39,6 +40,7 @@ const DOC_TYPES:{ key: KycDocType; label: string }[] = [
 
 export default function ProfileScreen() {
   const { user, refreshMe } = useAuth();
+  const insets = useSafeAreaInsets();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [showAdd, setShowAdd] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -135,7 +137,7 @@ export default function ProfileScreen() {
     if (user?.kyc?.status !== "verified") {
       Alert.alert(
         "KYC bhi kar lo",
-        "Vehicle verified tab dikhegi jab tumhari KYC bhi verify ho jaye. Neeche 'Identity Verification (KYC)' section me kar sakte ho — abhi vehicle add karna continue kar sakte ho.",
+        "Vehicle verified tab dikhegi jab tumhari KYC bhi verify ho jaye. Upar 'Identity Verification (KYC)' section me kar sakte ho — abhi vehicle add karna continue kar sakte ho.",
         [{ text: "OK, continue" }]
       );
     }
@@ -190,6 +192,11 @@ export default function ProfileScreen() {
   async function submitKyc() {
     if (!docNumber.trim()) {
       Alert.alert("Document number daalo");
+      return;
+    }
+    // Same rule as the server, checked before the photos are uploaded.
+    if (docType === "aadhaar" && !/^\d{12}$/.test(docNumber.replace(/\s/g, ""))) {
+      Alert.alert("Aadhaar number 12 digit ka hona chahiye");
       return;
     }
     if (!docPhoto) {
@@ -289,7 +296,8 @@ export default function ProfileScreen() {
     <>
     <FlatList
       style={styles.list}
-      contentContainerStyle={styles.container}
+      // Keep the last item ("Add Vehicle") clear of the Android nav bar.
+      contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.xxxl }]}
       data={vehicles}
       keyExtractor={(v) => v._id}
       ListHeaderComponent={
@@ -429,6 +437,8 @@ export default function ProfileScreen() {
                   placeholder={docType === "aadhaar" ? "Aadhaar number (12 digit)" : "Document number"}
                   placeholderTextColor={colors.ink300}
                   keyboardType={docType === "aadhaar" ? "number-pad" : "default"}
+                  // 12 digits, with room for "1234 5678 9012" spacing.
+                  maxLength={docType === "aadhaar" ? 14 : 30}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   value={docNumber}

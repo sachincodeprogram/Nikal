@@ -53,10 +53,22 @@ export default function AdminUsersScreen() {
         params: { q: q || undefined, kycStatus: tab === "all" ? undefined : tab, page, limit: 20 },
       })
       .then(({ data }) => setData(data))
+      .catch((err) => Alert.alert("Users load nahi hue", err?.response?.data?.message ?? err.message))
       .finally(() => setLoading(false));
   }, [q, tab, page]);
 
   useFocusEffect(load);
+
+  // Runs an admin action, reloads on success, and shows the error otherwise
+  // (instead of an unhandled promise rejection).
+  async function runAction(request: () => Promise<unknown>) {
+    try {
+      await request();
+      load();
+    } catch (err: any) {
+      Alert.alert("Action fail hua", err?.response?.data?.message ?? err.message);
+    }
+  }
 
   function verify(id: string, name: string) {
     Alert.alert(
@@ -64,20 +76,13 @@ export default function AdminUsersScreen() {
       "Check kiya: selfie document ki photo se milti hai, naam match karta hai, aur document asli dikhta hai?",
       [
         { text: "Nahi", style: "cancel" },
-        {
-          text: "Haan, verify karo",
-          onPress: async () => {
-            await api.patch(`/admin/users/${id}/verify`);
-            load();
-          },
-        },
+        { text: "Haan, verify karo", onPress: () => runAction(() => api.patch(`/admin/users/${id}/verify`)) },
       ]
     );
   }
 
-  async function rejectWith(id: string, reason: string) {
-    await api.patch(`/admin/users/${id}/reject-kyc`, { reason });
-    load();
+  function rejectWith(id: string, reason: string) {
+    runAction(() => api.patch(`/admin/users/${id}/reject-kyc`, { reason }));
   }
 
   // Android alerts show at most 3 buttons, so reasons come in two steps.
@@ -88,15 +93,21 @@ export default function AdminUsersScreen() {
       {
         text: "Aur reasons…",
         onPress: () =>
-          Alert.alert("Reason chuno", undefined, [
-            { text: "Selfie match nahi", onPress: () => rejectWith(id, "Selfie document ki photo se match nahi hui") },
-            { text: "Naam match nahi", onPress: () => rejectWith(id, "Document par naam profile ke naam se alag hai") },
-            {
-              text: "Fake / invalid document",
-              style: "destructive",
-              onPress: () => rejectWith(id, "Document fake ya invalid hai"),
-            },
-          ]),
+          // No room for a Cancel button here, so let back/outside-tap dismiss it.
+          Alert.alert(
+            "Reason chuno",
+            "Cancel karne ke liye bahar tap karo",
+            [
+              { text: "Selfie match nahi", onPress: () => rejectWith(id, "Selfie document ki photo se match nahi hui") },
+              { text: "Naam match nahi", onPress: () => rejectWith(id, "Document par naam profile ke naam se alag hai") },
+              {
+                text: "Fake / invalid document",
+                style: "destructive",
+                onPress: () => rejectWith(id, "Document fake ya invalid hai"),
+              },
+            ],
+            { cancelable: true }
+          ),
       },
     ]);
   }
@@ -107,10 +118,7 @@ export default function AdminUsersScreen() {
       {
         text: "Haan, ban karo",
         style: "destructive",
-        onPress: async () => {
-          await api.patch(`/admin/users/${id}/ban`);
-          load();
-        },
+        onPress: () => runAction(() => api.patch(`/admin/users/${id}/ban`)),
       },
     ]);
   }

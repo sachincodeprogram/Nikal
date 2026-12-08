@@ -1,5 +1,5 @@
 import { useFocusEffect } from "@react-navigation/native";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -54,40 +54,67 @@ export default function AdminDriverDocsScreen() {
   const [loading, setLoading] = useState(true);
   const [preview, setPreview] = useState<string | null>(null);
 
+  // Ignores responses from an older request when the admin switches tabs or
+  // pages faster than the server answers.
+  const latestRequest = useRef(0);
+
   const load = useCallback(() => {
+    const requestId = ++latestRequest.current;
+    const isLatest = () => requestId === latestRequest.current;
     setLoading(true);
     const request =
       kind === "vehicles"
-        ? api.get("/admin/vehicles", { params: { docsStatus: status, page, limit: 20 } }).then(({ data }) => setVehicles(data))
-        : api.get("/admin/driving-licences", { params: { status, page, limit: 20 } }).then(({ data }) => setLicences(data));
-    request.finally(() => setLoading(false));
+        ? api
+            .get("/admin/vehicles", { params: { docsStatus: status, page, limit: 20 } })
+            .then(({ data }) => isLatest() && setVehicles(data))
+        : api
+            .get("/admin/driving-licences", { params: { status, page, limit: 20 } })
+            .then(({ data }) => isLatest() && setLicences(data));
+    request
+      .catch((err) => isLatest() && Alert.alert("Load nahi hua", err?.response?.data?.message ?? err.message))
+      .finally(() => isLatest() && setLoading(false));
   }, [kind, status, page]);
 
   useFocusEffect(load);
 
+  async function runAction(request: () => Promise<unknown>) {
+    try {
+      await request();
+      load();
+    } catch (err: any) {
+      Alert.alert("Action fail hua", err?.response?.data?.message ?? err.message);
+    }
+  }
+
   function confirm(title: string, onYes: () => Promise<unknown>) {
     Alert.alert(title, undefined, [
       { text: "Nahi", style: "cancel" },
-      { text: "Haan", onPress: () => onYes().then(load) },
+      { text: "Haan", onPress: () => runAction(onYes) },
     ]);
   }
 
-  // Android alerts show at most 3 buttons: two reasons, then "more".
+  // Android alerts show at most 3 buttons: two reasons, then "more". The first
+  // step has no room for Cancel, so back/outside-tap dismisses it.
   function chooseReason(reasons: string[], onPick: (reason: string) => Promise<unknown>) {
-    const pick = (r: string) => onPick(r).then(load);
-    Alert.alert("Reject ka reason chuno", undefined, [
-      { text: reasons[0], onPress: () => pick(reasons[0]) },
-      { text: reasons[1], onPress: () => pick(reasons[1]) },
-      {
-        text: "Aur…",
-        onPress: () =>
-          Alert.alert("Reject ka reason chuno", undefined, [
-            { text: "Cancel", style: "cancel" },
-            { text: reasons[2], onPress: () => pick(reasons[2]) },
-            { text: "Fake document", style: "destructive", onPress: () => pick("Document fake ya invalid hai") },
-          ]),
-      },
-    ]);
+    const pick = (r: string) => runAction(() => onPick(r));
+    Alert.alert(
+      "Reject ka reason chuno",
+      "Cancel karne ke liye bahar tap karo",
+      [
+        { text: reasons[0], onPress: () => pick(reasons[0]) },
+        { text: reasons[1], onPress: () => pick(reasons[1]) },
+        {
+          text: "Aur…",
+          onPress: () =>
+            Alert.alert("Reject ka reason chuno", undefined, [
+              { text: "Cancel", style: "cancel" },
+              { text: reasons[2], onPress: () => pick(reasons[2]) },
+              { text: "Fake document", style: "destructive", onPress: () => pick("Document fake ya invalid hai") },
+            ]),
+        },
+      ],
+      { cancelable: true }
+    );
   }
 
   function thumbs(items: [string, string | undefined | null][]) {
@@ -133,6 +160,8 @@ export default function AdminDriverDocsScreen() {
             style={[styles.tab, kind === k.key && styles.tabActive]}
             onPress={() => {
               setKind(k.key);
+              setVehicles(null);
+              setLicences(null);
               setPage(1);
             }}
           >
@@ -147,6 +176,8 @@ export default function AdminDriverDocsScreen() {
             style={[styles.tab, status === s.key && styles.tabActive]}
             onPress={() => {
               setStatus(s.key);
+              setVehicles(null);
+              setLicences(null);
               setPage(1);
             }}
           >

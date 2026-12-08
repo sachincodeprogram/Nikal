@@ -9,7 +9,7 @@ users with `isAdmin: true`.
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:19006
 ```
 
 Point it at another backend with `VITE_API_URL=http://localhost:4000 npm run dev`

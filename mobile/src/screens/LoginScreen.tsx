@@ -52,7 +52,15 @@ export default function LoginScreen() {
       const idToken = await userCredential.user.getIdToken();
       await loginWithFirebaseToken(idToken, userCredential.user.displayName || undefined);
     } catch (err: any) {
-      if (err?.code !== "SIGN_IN_CANCELLED" && err?.code !== "12501") {
+      if (err?.code === "DEVELOPER_ERROR" || err?.code === "10" || err?.code === 10) {
+        // The APK's signing-certificate SHA-1 isn't registered for this
+        // package in Firebase / Google Cloud. For Play Store installs that's
+        // the Play *app signing* key, not our upload key.
+        Alert.alert(
+          "Google login failed",
+          "App configuration error (DEVELOPER_ERROR). Kripya phone number se login karein."
+        );
+      } else if (err?.code !== "SIGN_IN_CANCELLED" && err?.code !== "12501") {
         Alert.alert("Google login failed", err?.response?.data?.message ?? err.message);
       }
     } finally {
@@ -61,7 +69,15 @@ export default function LoginScreen() {
   }
 
   async function sendOtp() {
-    if (!phone.trim().startsWith("+")) {
+    const trimmed = phone.trim();
+    let formattedPhone: string;
+    if (trimmed.startsWith("+")) {
+      formattedPhone = trimmed;
+    } else if (/^[6-9]\d{9}$/.test(trimmed)) {
+      // Bare 10-digit Indian mobile number — assume +91 rather than
+      // forcing every user to type the country code themselves.
+      formattedPhone = `+91${trimmed}`;
+    } else {
       Alert.alert("Phone number country code ke saath daaliye, e.g. +919999999999");
       return;
     }
@@ -69,7 +85,7 @@ export default function LoginScreen() {
     try {
       const confirmation = await signInWithPhoneNumber(
         auth,
-        phone.trim(),
+        formattedPhone,
         recaptchaVerifier.current!
       );
       setVerificationId(confirmation.verificationId);

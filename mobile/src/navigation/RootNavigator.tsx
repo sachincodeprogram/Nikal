@@ -6,6 +6,7 @@ import { ChevronLeftIcon } from "../components/icons";
 import { useAuth } from "../context/AuthContext";
 import AdminBookingsScreen from "../screens/AdminBookingsScreen";
 import AdminDashboardScreen from "../screens/AdminDashboardScreen";
+import AdminDriverDocsScreen from "../screens/AdminDriverDocsScreen";
 import AdminPayoutsScreen from "../screens/AdminPayoutsScreen";
 import AdminReportsScreen from "../screens/AdminReportsScreen";
 import AdminRidesScreen from "../screens/AdminRidesScreen";
@@ -38,6 +39,7 @@ export type RootStackParamList = {
   Chat: { bookingId: string; otherUserName?: string };
   AdminDashboard: undefined;
   AdminUsers: undefined;
+  AdminDriverDocs: undefined;
   AdminRides: undefined;
   AdminBookings: undefined;
   AdminReports: undefined;
@@ -109,6 +111,7 @@ export default function RootNavigator() {
           />
           <Stack.Screen name="AdminDashboard" component={AdminDashboardScreen} options={{ title: "Admin" }} />
           <Stack.Screen name="AdminUsers" component={AdminUsersScreen} options={{ title: "Users" }} />
+          <Stack.Screen name="AdminDriverDocs" component={AdminDriverDocsScreen} options={{ title: "Driver Documents" }} />
           <Stack.Screen name="AdminRides" component={AdminRidesScreen} options={{ title: "Rides" }} />
           <Stack.Screen name="AdminBookings" component={AdminBookingsScreen} options={{ title: "Bookings" }} />
           <Stack.Screen name="AdminReports" component={AdminReportsScreen} options={{ title: "Reports" }} />

@@ -5,6 +5,8 @@ import {
   Alert,
   FlatList,
   Image,
+  Modal,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -24,7 +26,13 @@ const DOC_LABELS: Record<string, string> = {
   voter_id: "Voter ID",
 };
 
-const TABS: { key: KycStatus | "all"; label: string }[] = [
+const VIA_LABELS: Record<string, string> = {
+  manual: "Admin ne verify kiya",
+  digilocker: "DigiLocker se verified",
+  cashfree_dl: "DL + selfie se auto-verified",
+};
+
+const TABS:{ key: KycStatus | "all"; label: string }[] = [
   { key: "all", label: "All" },
   { key: "pending", label: "KYC Pending" },
   { key: "verified", label: "Verified" },
@@ -36,6 +44,7 @@ export default function AdminUsersScreen() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Paginated<User> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -49,28 +58,45 @@ export default function AdminUsersScreen() {
 
   useFocusEffect(load);
 
-  async function verify(id: string) {
-    await api.patch(`/admin/users/${id}/verify`);
+  function verify(id: string, name: string) {
+    Alert.alert(
+      `${name} ko verify karein?`,
+      "Check kiya: selfie document ki photo se milti hai, naam match karta hai, aur document asli dikhta hai?",
+      [
+        { text: "Nahi", style: "cancel" },
+        {
+          text: "Haan, verify karo",
+          onPress: async () => {
+            await api.patch(`/admin/users/${id}/verify`);
+            load();
+          },
+        },
+      ]
+    );
+  }
+
+  async function rejectWith(id: string, reason: string) {
+    await api.patch(`/admin/users/${id}/reject-kyc`, { reason });
     load();
   }
 
+  // Android alerts show at most 3 buttons, so reasons come in two steps.
   function reject(id: string, name: string) {
     Alert.alert(`${name} ki KYC reject karein?`, "Reason chuno", [
       { text: "Cancel", style: "cancel" },
+      { text: "Photo saaf nahi", onPress: () => rejectWith(id, "Photo saaf nahi hai") },
       {
-        text: "Documents unclear",
-        onPress: async () => {
-          await api.patch(`/admin/users/${id}/reject-kyc`, { reason: "Documents unclear" });
-          load();
-        },
-      },
-      {
-        text: "Fake / invalid document",
-        style: "destructive",
-        onPress: async () => {
-          await api.patch(`/admin/users/${id}/reject-kyc`, { reason: "Fake or invalid document" });
-          load();
-        },
+        text: "Aur reasons…",
+        onPress: () =>
+          Alert.alert("Reason chuno", undefined, [
+            { text: "Selfie match nahi", onPress: () => rejectWith(id, "Selfie document ki photo se match nahi hui") },
+            { text: "Naam match nahi", onPress: () => rejectWith(id, "Document par naam profile ke naam se alag hai") },
+            {
+              text: "Fake / invalid document",
+              style: "destructive",
+              onPress: () => rejectWith(id, "Document fake ya invalid hai"),
+            },
+          ]),
       },
     ]);
   }
@@ -159,14 +185,33 @@ export default function AdminUsersScreen() {
                 </View>
 
                 {kyc?.status && kyc.status !== "unsubmitted" && (
-                  <View style={styles.kycRow}>
-                    {kyc.docPhoto && <Image source={{ uri: kyc.docPhoto }} style={styles.docThumb} />}
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.kycDocLine}>
-                        {DOC_LABELS[kyc.docType ?? ""] ?? kyc.docType} · {kyc.docNumber}
-                      </Text>
-                      {kyc.status === "rejected" && (
-                        <Text style={styles.kycRejectedLine}>Rejected: {kyc.rejectionReason}</Text>
+                  <View style={styles.kycBlock}>
+                    <Text style={styles.kycDocLine}>
+                      {DOC_LABELS[kyc.docType ?? ""] ?? kyc.docType} · {kyc.docNumber}
+                    </Text>
+                    {kyc.verifiedVia && (
+                      <Text style={styles.kycMetaLine}>{VIA_LABELS[kyc.verifiedVia]}</Text>
+                    )}
+                    {kyc.verifiedName && (
+                      <Text style={styles.kycMetaLine}>Record par naam: {kyc.verifiedName}</Text>
+                    )}
+                    {kyc.status === "rejected" && (
+                      <Text style={styles.kycRejectedLine}>Rejected: {kyc.rejectionReason}</Text>
+                    )}
+                    <View style={styles.photoRow}>
+                      {(
+                        [
+                          ["Selfie", kyc.selfie],
+                          ["Aage", kyc.docPhoto],
+                          ["Peeche", kyc.docPhotoBack],
+                        ] as const
+                      ).map(([label, uri]) =>
+                        uri ? (
+                          <TouchableOpacity key={label} onPress={() => setPreview(uri)} style={styles.photoCell}>
+                            <Image source={{ uri }} style={styles.docThumb} />
+                            <Text style={styles.photoLabel}>{label}</Text>
+                          </TouchableOpacity>
+                        ) : null
                       )}
                     </View>
                   </View>
@@ -174,7 +219,7 @@ export default function AdminUsersScreen() {
 
                 <View style={styles.actions}>
                   {!item.isVerified && (
-                    <TouchableOpacity style={styles.actionBtn} onPress={() => verify(item._id)}>
+                    <TouchableOpacity style={styles.actionBtn} onPress={() => verify(item._id, item.name)}>
                       <Text style={styles.actionText}>Verify</Text>
                     </TouchableOpacity>
                   )}
@@ -197,6 +242,13 @@ export default function AdminUsersScreen() {
           }
         />
       )}
+
+      <Modal visible={!!preview} transparent animationType="fade" onRequestClose={() => setPreview(null)}>
+        <Pressable style={styles.previewBackdrop} onPress={() => setPreview(null)}>
+          {preview && <Image source={{ uri: preview }} style={styles.previewImage} resizeMode="contain" />}
+          <Text style={styles.previewHint}>Band karne ke liye kahin bhi tap karo</Text>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -243,17 +295,27 @@ const styles = StyleSheet.create({
   phone: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink500, marginTop: 2 },
   pill: { flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4, paddingHorizontal: 9, borderRadius: radii.pill },
   pillText: { fontFamily: fonts.extrabold, fontSize: 10, textTransform: "uppercase" },
-  kycRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
+  kycBlock: {
     marginTop: spacing.md,
     paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  docThumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: colors.ink100 },
+  photoRow: { flexDirection: "row", gap: spacing.md, marginTop: spacing.sm },
+  photoCell: { alignItems: "center" },
+  photoLabel: { fontFamily: fonts.semibold, fontSize: 10.5, color: colors.ink500, marginTop: 3 },
+  docThumb: { width: 72, height: 72, borderRadius: 10, backgroundColor: colors.ink100 },
   kycDocLine: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.ink900 },
+  kycMetaLine: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 2 },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.9)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.lg,
+  },
+  previewImage: { width: "100%", height: "80%" },
+  previewHint: { fontFamily: fonts.semibold, fontSize: 12, color: colors.white, marginTop: spacing.md },
   kycRejectedLine: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.dangerDark, marginTop: 2 },
   actions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.md },
   actionBtn: {

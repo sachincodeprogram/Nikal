@@ -12,6 +12,8 @@
     },
     "android": {
       "package": "com.sachincodeprogram.nikal",
+      "versionCode": 5,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -26,6 +28,14 @@
     "plugins": [
       "expo-font",
       "@react-native-google-signin/google-signin",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#00655C",
+          "defaultChannel": "default"
+        }
+      ],
       [
         "expo-image-picker",
         {

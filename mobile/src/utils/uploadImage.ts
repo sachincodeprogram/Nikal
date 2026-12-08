@@ -28,6 +28,44 @@ async function pickImage(source: "camera" | "library"): Promise<string | null> {
   return result.assets[0].uri;
 }
 
+async function uploadToStorage(uri: string, storagePath: string): Promise<string> {
+  const blob = await uriToBlob(uri);
+  const fileRef = ref(storage, `${storagePath}/${Date.now()}.jpg`);
+  await uploadBytes(fileRef, blob);
+  return getDownloadURL(fileRef);
+}
+
+/**
+ * Opens the front camera (no gallery — a KYC selfie must be taken live),
+ * uploads the photo to Firebase Storage under `storagePath`, and returns its
+ * download URL — or null if the user cancelled or upload failed.
+ */
+export async function captureAndUploadSelfie(
+  storagePath: string,
+  onUploading?: (uploading: boolean) => void
+): Promise<string | null> {
+  const permission = await ImagePicker.requestCameraPermissionsAsync();
+  if (!permission.granted) {
+    Alert.alert("Permission chahiye", "Selfie lene ke liye camera access do (Settings me).");
+    return null;
+  }
+  const result = await ImagePicker.launchCameraAsync({
+    quality: 0.7,
+    cameraType: ImagePicker.CameraType.front,
+  });
+  if (result.canceled || !result.assets?.[0]) return null;
+
+  try {
+    onUploading?.(true);
+    return await uploadToStorage(result.assets[0].uri, storagePath);
+  } catch (err: any) {
+    Alert.alert("Upload nahi hua", err?.message ?? "Kuch galat ho gaya");
+    return null;
+  } finally {
+    onUploading?.(false);
+  }
+}
+
 /**
  * Shows a Camera/Gallery chooser, uploads the picked image to Firebase
  * Storage under `${storagePath}/<timestamp>.jpg`, and returns its public
@@ -35,14 +73,15 @@ async function pickImage(source: "camera" | "library"): Promise<string | null> {
  */
 export function pickAndUploadImage(
   storagePath: string,
-  onUploading?: (uploading: boolean) => void
+  onUploading?: (uploading: boolean) => void,
+  title = "Photo select karo"
 ): Promise<string | null> {
   return new Promise((resolve) => {
-    Alert.alert("Photo select karo", undefined, [
+    Alert.alert(title, undefined, [
       { text: "Camera", onPress: () => run("camera") },
       { text: "Gallery", onPress: () => run("library") },
       { text: "Cancel", style: "cancel", onPress: () => resolve(null) },
-    ]);
+    ], { cancelable: true, onDismiss: () => resolve(null) });
 
     async function run(source: "camera" | "library") {
       const uri = await pickImage(source);
@@ -52,11 +91,7 @@ export function pickAndUploadImage(
       }
       try {
         onUploading?.(true);
-        const blob = await uriToBlob(uri);
-        const fileRef = ref(storage, `${storagePath}/${Date.now()}.jpg`);
-        await uploadBytes(fileRef, blob);
-        const url = await getDownloadURL(fileRef);
-        resolve(url);
+        resolve(await uploadToStorage(uri, storagePath));
       } catch (err: any) {
         Alert.alert("Upload nahi hua", err?.message ?? "Kuch galat ho gaya");
         resolve(null);

@@ -1,5 +1,6 @@
 import Booking from "../models/Booking.js";
 import Ride from "../models/Ride.js";
+import { hasVerifiedDrivingLicence } from "../models/User.js";
 import Vehicle from "../models/Vehicle.js";
 import { fetchRoute } from "../services/directions.js";
 import { suggestPricePerSeat } from "../services/pricing.js";
@@ -67,6 +68,19 @@ export const createRide = asyncHandler(async (req, res) => {
 
   const vehicle = await Vehicle.findOne({ _id: vehicleId, userId: req.user._id });
   if (!vehicle) return res.status(400).json({ message: "Vehicle not found for this user" });
+
+  // Only fully verified drivers may offer rides: identity, licence, vehicle.
+  if (req.user.kyc?.status !== "verified") {
+    return res.status(403).json({ message: "Ride publish karne se pehle KYC verify karo (Profile me)." });
+  }
+  if (!hasVerifiedDrivingLicence(req.user)) {
+    return res.status(403).json({ message: "Ride publish karne se pehle driving licence verify karo (Profile me)." });
+  }
+  if (!vehicle.verified) {
+    return res.status(403).json({
+      message: `${vehicle.make} ${vehicle.model} abhi verified nahi hai — RC aur insurance verify hone ke baad ride publish kar sakoge.`,
+    });
+  }
 
   const route = await resolveRoute(from, to);
   const waypoints = sampleWaypoints(route.points, 2).map(([lat, lng]) => ({

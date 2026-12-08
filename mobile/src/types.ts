@@ -7,9 +7,22 @@ export interface Kyc {
   docType?: KycDocType;
   docNumber?: string;
   docPhoto?: string;
+  docPhotoBack?: string;
   status: KycStatus;
   rejectionReason?: string;
   submittedAt?: string;
+  selfie?: string;
+  verifiedVia?: "manual" | "digilocker" | "cashfree_dl";
+  verifiedName?: string;
+  autoAttempts?: number;
+}
+
+export interface DrivingLicence {
+  number?: string;
+  photo?: string;
+  photoBack?: string;
+  status: KycStatus;
+  rejectionReason?: string;
 }
 
 export interface User {
@@ -22,6 +35,7 @@ export interface User {
   gender?: "male" | "female" | "other";
   isVerified: boolean;
   kyc?: Kyc;
+  drivingLicence?: DrivingLicence;
   banned?: boolean;
   isAdmin?: boolean;
   avgRating: number;
@@ -41,6 +55,10 @@ export interface Vehicle {
   seats: number;
   photo?: string | null;
   verified: boolean;
+  rcPhoto?: string;
+  insurancePhoto?: string;
+  docsStatus?: KycStatus;
+  rejectionReason?: string;
 }
 
 // Mongo GeoJSON point: coordinates are [lng, lat], not [lat, lng].

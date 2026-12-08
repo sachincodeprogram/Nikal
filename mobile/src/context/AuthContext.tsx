@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { api, loadStoredToken, setAuthToken } from "../api/client";
 import { User } from "../types";
+import { registerForPush, unregisterPush } from "../utils/push";
 
 interface AuthContextValue {
   user: User | null;
@@ -38,6 +39,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })();
   }, []);
 
+  // Register for push once someone is logged in (and again if the account
+  // changes), so the server knows which device to notify.
+  const userId = user?._id;
+  useEffect(() => {
+    if (!userId) return;
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+    registerForPush().then((stop) => {
+      if (cancelled) stop();
+      else cleanup = stop;
+    });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, [userId]);
+
   async function loginWithFirebaseToken(idToken: string, name?: string) {
     const { data } = await api.post("/auth/firebase", { idToken, name });
     await setAuthToken(data.token);
@@ -45,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function logout() {
+    await unregisterPush();
     await setAuthToken(null);
     setUser(null);
   }

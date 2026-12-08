@@ -4,6 +4,7 @@ import Report from "../models/Report.js";
 import Ride from "../models/Ride.js";
 import User from "../models/User.js";
 import Vehicle from "../models/Vehicle.js";
+import { notifyUser } from "../services/push.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { paginate, paginationParams } from "../utils/pagination.js";
 
@@ -20,28 +21,114 @@ export const listUsers = asyncHandler(async (req, res) => {
 export const verifyUser = asyncHandler(async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { isVerified: true, "kyc.status": "verified" },
+    { isVerified: true, "kyc.status": "verified", "kyc.verifiedVia": "manual", $unset: { "kyc.rejectionReason": 1 } },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
   res.json(user);
+  notifyUser(user._id, {
+    title: "KYC verified ✅",
+    body: "Aapki identity verify ho gayi. Verified badge ab sabko dikhega.",
+    data: { type: "kyc_verified" },
+  });
 });
 
 export const rejectUserKyc = asyncHandler(async (req, res) => {
-  const { reason } = req.body;
+  const reason = req.body.reason || "Documents unclear";
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { isVerified: false, "kyc.status": "rejected", "kyc.rejectionReason": reason || "Documents unclear" },
+    { isVerified: false, "kyc.status": "rejected", "kyc.rejectionReason": reason },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
   res.json(user);
+  notifyUser(user._id, {
+    title: "KYC reject hui",
+    body: `${reason}. Profile me jaakar dobara bhejo.`,
+    data: { type: "kyc_rejected" },
+  });
+});
+
+// Driver documents: vehicles (RC + insurance) and driving licences.
+export const listVehicles = asyncHandler(async (req, res) => {
+  const { docsStatus } = req.query;
+  const filter = docsStatus ? { docsStatus } : {};
+  const result = await paginate(Vehicle, filter, {
+    ...paginationParams(req),
+    populate: { path: "userId", select: "name phone email" },
+  });
+  res.json(result);
 });
 
 export const verifyVehicle = asyncHandler(async (req, res) => {
-  const vehicle = await Vehicle.findByIdAndUpdate(req.params.id, { verified: true }, { new: true });
+  const vehicle = await Vehicle.findByIdAndUpdate(
+    req.params.id,
+    { verified: true, docsStatus: "verified", $unset: { rejectionReason: 1 } },
+    { new: true }
+  );
   if (!vehicle) return res.status(404).json({ message: "Vehicle not found" });
   res.json(vehicle);
+  notifyUser(vehicle.userId, {
+    title: "Gaadi verified ✅",
+    body: `${vehicle.make} ${vehicle.model} (${vehicle.plateNo}) verify ho gayi.`,
+    data: { type: "vehicle_verified", vehicleId: vehicle._id },
+  });
+});
+
+export const rejectVehicle = asyncHandler(async (req, res) => {
+  const reason = req.body.reason || "Documents saaf nahi hain";
+  const vehicle = await Vehicle.findByIdAndUpdate(
+    req.params.id,
+    { verified: false, docsStatus: "rejected", rejectionReason: reason },
+    { new: true }
+  );
+  if (!vehicle) return res.status(404).json({ message: "Vehicle not found" });
+  res.json(vehicle);
+  notifyUser(vehicle.userId, {
+    title: "Gaadi ke documents reject hue",
+    body: `${vehicle.plateNo}: ${reason}. Profile me jaakar dobara bhejo.`,
+    data: { type: "vehicle_rejected", vehicleId: vehicle._id },
+  });
+});
+
+export const listDrivingLicences = asyncHandler(async (req, res) => {
+  const { status } = req.query;
+  const filter = status
+    ? { "drivingLicence.status": status }
+    : { "drivingLicence.status": { $in: ["pending", "verified", "rejected"] } };
+  const result = await paginate(User, filter, paginationParams(req));
+  res.json(result);
+});
+
+export const verifyDrivingLicence = asyncHandler(async (req, res) => {
+  const user = await User.findByIdAndUpdate(
+    req.params.id,
+    { "drivingLicence.status": "verified", $unset: { "drivingLicence.rejectionReason": 1 } },
+    { new: true }
+  );
+  if (!user) return res.status(404).json({ message: "User not found" });
+  res.json(user);
+  notifyUser(user._id, {
+    title: "Driving licence verified ✅",
+    body: "Ab aap ride publish kar sakte ho (gaadi bhi verified honi chahiye).",
+    data: { type: "dl_verified" },
+  });
+});
+
+export const rejectDrivingLicence = asyncHandler(async (req, res) => {
+  const reason = req.body.reason || "Licence ki photo saaf nahi hai";
+  const user = await User.findByIdAndUpdate(
+    req.params.id,
+    { "drivingLicence.status": "rejected", "drivingLicence.rejectionReason": reason },
+    { new: true }
+  );
+  if (!user) return res.status(404).json({ message: "User not found" });
+  res.json(user);
+  notifyUser(user._id, {
+    title: "Driving licence reject hua",
+    body: `${reason}. Profile me jaakar dobara bhejo.`,
+    data: { type: "dl_rejected" },
+  });
 });
 
 export const banUser = asyncHandler(async (req, res) => {

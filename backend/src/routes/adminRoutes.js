@@ -2,6 +2,11 @@ import { Router } from "express";
 import {
   banUser,
   listBookings,
+  listDrivingLicences,
+  listVehicles,
+  rejectDrivingLicence,
+  rejectVehicle,
+  verifyDrivingLicence,
   listPayouts,
   listReports,
   listRides,
@@ -22,7 +27,12 @@ router.get("/users", listUsers);
 router.patch("/users/:id/verify", verifyUser);
 router.patch("/users/:id/reject-kyc", rejectUserKyc);
 router.patch("/users/:id/ban", banUser);
+router.get("/vehicles", listVehicles);
 router.patch("/vehicles/:id/verify", verifyVehicle);
+router.patch("/vehicles/:id/reject", rejectVehicle);
+router.get("/driving-licences", listDrivingLicences);
+router.patch("/users/:id/verify-dl", verifyDrivingLicence);
+router.patch("/users/:id/reject-dl", rejectDrivingLicence);
 
 router.get("/rides", listRides);
 router.get("/bookings", listBookings);

@@ -3,6 +3,7 @@ import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {
   CarIcon,
+  IdCardIcon,
   ReportIcon,
   TicketIcon,
   UserIcon,
@@ -27,6 +28,14 @@ const SECTIONS: {
     icon: (c) => <UserIcon size={19} color={c} />,
     tint: colors.ink100,
     iconColor: colors.ink700,
+  },
+  {
+    label: "Driver Documents",
+    sub: "Licence, RC, insurance verify karo",
+    screen: "AdminDriverDocs",
+    icon: (c) => <IdCardIcon size={19} color={c} />,
+    tint: colors.amberTint,
+    iconColor: colors.amberDark,
   },
   {
     label: "Rides",

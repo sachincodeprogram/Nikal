@@ -28,6 +28,7 @@ const userSchema = new Schema(
       docType: { type: String, enum: ["aadhaar", "driving_license", "passport", "voter_id"] },
       docNumber: { type: String, trim: true },
       docPhoto: { type: String },
+      docPhotoBack: { type: String },
       status: {
         type: String,
         enum: ["unsubmitted", "pending", "verified", "rejected"],
@@ -38,9 +39,37 @@ const userSchema = new Schema(
       // Set while a DigiLocker consent flow is in progress, so the
       // server-side confirmation step knows which Setu request to check.
       digilockerRequestId: { type: String },
+      // Instant Driving Licence check (Cashfree): the live selfie matched
+      // against the licence photo, the name on the government record, and
+      // how many paid attempts the user has used.
+      selfie: { type: String },
+      verifiedVia: { type: String, enum: ["manual", "digilocker", "cashfree_dl"] },
+      verifiedName: { type: String },
+      autoAttempts: { type: Number, default: 0 },
+    },
+    // A driver's licence, reviewed by an admin. Not needed when the KYC
+    // itself was done with a driving licence (see hasVerifiedDrivingLicence).
+    drivingLicence: {
+      number: { type: String, trim: true, uppercase: true },
+      photo: { type: String },
+      photoBack: { type: String },
+      status: {
+        type: String,
+        enum: ["unsubmitted", "pending", "verified", "rejected"],
+        default: "unsubmitted",
+      },
+      rejectionReason: { type: String },
+      submittedAt: { type: Date },
     },
   },
   { timestamps: true }
 );
+
+export function hasVerifiedDrivingLicence(user) {
+  return (
+    user.drivingLicence?.status === "verified" ||
+    (user.kyc?.status === "verified" && user.kyc?.docType === "driving_license")
+  );
+}
 
 export default mongoose.model("User", userSchema);

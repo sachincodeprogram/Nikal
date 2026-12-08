@@ -20,6 +20,11 @@ export const createBooking = asyncHandler(async (req, res) => {
       .json({ message: "rideId, seats, pickup {lat,lng} and drop {lat,lng} are required" });
   }
   if (seats < 1) return res.status(400).json({ message: "seats must be at least 1" });
+  // Off by default while the app is new; set REQUIRE_KYC_FOR_BOOKING=true to
+  // let only KYC-verified passengers book.
+  if (process.env.REQUIRE_KYC_FOR_BOOKING === "true" && req.user.kyc?.status !== "verified") {
+    return res.status(403).json({ message: "Ride book karne se pehle KYC verify karo (Profile me)." });
+  }
 
   const ride = await Ride.findById(rideId);
   if (!ride) return res.status(404).json({ message: "Ride not found" });

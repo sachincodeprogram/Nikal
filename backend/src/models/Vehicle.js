@@ -12,7 +12,16 @@ const vehicleSchema = new Schema(
     plateNo: { type: String, required: true, unique: true, uppercase: true, trim: true },
     seats: { type: Number, required: true },
     photo: { type: String },
+    // Set only by an admin, after checking the documents below.
     verified: { type: Boolean, default: false },
+    rcPhoto: { type: String },
+    insurancePhoto: { type: String },
+    docsStatus: {
+      type: String,
+      enum: ["unsubmitted", "pending", "verified", "rejected"],
+      default: "unsubmitted",
+    },
+    rejectionReason: { type: String },
   },
   { timestamps: true }
 );

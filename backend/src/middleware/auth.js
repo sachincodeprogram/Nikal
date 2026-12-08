@@ -10,7 +10,11 @@ export const auth = async (req, res, next) => {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(payload.sub);
     if (!user) return res.status(401).json({ message: "User not found" });
-    if (user.banned) return res.status(403).json({ message: "Account banned" });
+    if (user.banned) {
+      return res.status(403).json({
+        message: user.banReason ? `Account block hai: ${user.banReason}` : "Account banned",
+      });
+    }
 
     req.user = user;
     next();

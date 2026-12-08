@@ -3,6 +3,7 @@ import {
   banUser,
   dismissReport,
   getStats,
+  getUserDetail,
   unbanUser,
   listBookings,
   listDrivingLicences,
@@ -28,6 +29,7 @@ router.use(auth, adminOnly);
 
 router.get("/stats", getStats);
 router.get("/users", listUsers);
+router.get("/users/:id", getUserDetail);
 router.patch("/users/:id/unban", unbanUser);
 router.patch("/reports/:id/dismiss", dismissReport);
 router.patch("/users/:id/verify", verifyUser);

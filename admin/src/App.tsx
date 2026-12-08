@@ -6,6 +6,7 @@ import DriverDocs from "./pages/DriverDocs";
 import Kyc from "./pages/Kyc";
 import { Bookings, Payouts, Reports, Rides } from "./pages/Lists";
 import Login from "./pages/Login";
+import UserDetail from "./pages/UserDetail";
 import Users from "./pages/Users";
 import { navigate, useRoute } from "./router";
 import { Stats } from "./types";
@@ -50,7 +51,7 @@ export default function App() {
       page = <DriverDocs route={route} />;
       break;
     case "/users":
-      page = <Users />;
+      page = <Users route={route} />;
       break;
     case "/rides":
       page = <Rides />;
@@ -65,7 +66,8 @@ export default function App() {
       page = <Payouts />;
       break;
     default:
-      page = <Dashboard />;
+      // #/users/<id>: one user with all their documents.
+      page = route.path.startsWith("/users/") ? <UserDetail id={route.path.slice("/users/".length)} /> : <Dashboard />;
   }
 
   return (
@@ -81,7 +83,8 @@ export default function App() {
         <nav>
           {NAV.map((n) => {
             const count = counts && n.badge ? n.badge(counts) : 0;
-            const active = route.path === n.path || (n.path === "/" && !NAV.some((x) => x.path === route.path));
+            const inSection = (p: string) => route.path === p || (p !== "/" && route.path.startsWith(p + "/"));
+            const active = inSection(n.path) || (n.path === "/" && !NAV.some((x) => inSection(x.path)));
             return (
               <div key={n.path}>
                 {n.group && <div className="nav-group">{n.group}</div>}

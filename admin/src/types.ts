@@ -20,6 +20,10 @@ export interface User extends Person {
   isVerified: boolean;
   isAdmin?: boolean;
   banned?: boolean;
+  banReason?: string;
+  bannedAt?: string;
+  // Populated (admin who blocked) on the user detail endpoint, an id elsewhere.
+  bannedBy?: Person | string | null;
   role: "passenger" | "driver";
   avgRating: number;
   ratingCount: number;
@@ -62,6 +66,12 @@ export interface Vehicle {
   docsStatus?: ReviewStatus;
   rejectionReason?: string;
   createdAt: string;
+}
+
+export interface UserDetail {
+  user: User;
+  vehicles: Omit<Vehicle, "userId">[];
+  stats: { ridesPublished: number; bookingsAsPassenger: number; reportsAgainst: number };
 }
 
 export interface Place {

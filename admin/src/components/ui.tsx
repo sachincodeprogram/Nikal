@@ -192,17 +192,23 @@ export function Dialog({ title, children, onClose }: { title: string; children: 
   );
 }
 
-/** Asks for a reject reason: preset choices, or a custom one. */
+/** Asks for a reason (reject, block…): preset choices, or a custom one. */
 export function RejectDialog({
   title,
   reasons,
   onConfirm,
   onClose,
+  note = "User ko yahi reason dikhega aur notification jayega.",
+  warning,
+  confirmLabel = "Reject karo",
 }: {
   title: string;
   reasons: string[];
   onConfirm: (reason: string) => Promise<unknown>;
   onClose: () => void;
+  note?: string;
+  warning?: string;
+  confirmLabel?: string;
 }) {
   const [choice, setChoice] = useState(reasons[0]);
   const [custom, setCustom] = useState("");
@@ -224,7 +230,8 @@ export function RejectDialog({
 
   return (
     <Dialog title={title} onClose={onClose}>
-      <p className="muted">User ko yahi reason dikhega aur notification jayega.</p>
+      {warning && <p className="reject-note">{warning}</p>}
+      <p className="muted">{note}</p>
       <div className="radio-list">
         {[...reasons, "__custom"].map((r) => (
           <label key={r} className="radio">
@@ -241,7 +248,7 @@ export function RejectDialog({
           Cancel
         </button>
         <button className="btn btn-danger" disabled={!reason || busy} onClick={submit}>
-          {busy ? "Ho raha hai…" : "Reject karo"}
+          {busy ? "Ho raha hai…" : confirmLabel}
         </button>
       </div>
     </Dialog>

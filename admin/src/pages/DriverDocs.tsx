@@ -14,20 +14,9 @@ import {
 } from "../components/ui";
 import { contact, formatDateTime, timeAgo } from "../format";
 import { navigate, Route } from "../router";
+import { LICENCE_REASONS, VEHICLE_REASONS } from "../reasons";
 import { ReviewStatus, User, Vehicle } from "../types";
 
-const VEHICLE_REASONS = [
-  "RC ya insurance ki photo saaf nahi hai",
-  "Insurance expire ho chuka hai",
-  "RC par number plate gaadi se match nahi karta",
-  "Document fake ya invalid hai",
-];
-const LICENCE_REASONS = [
-  "Licence ki photo saaf nahi hai",
-  "Licence expire ho chuka hai",
-  "Licence par naam profile ke naam se alag hai",
-  "Document fake ya invalid hai",
-];
 
 type Kind = "vehicles" | "licences";
 type Pending =
@@ -85,7 +74,13 @@ function Vehicles({ status }: { status: ReviewStatus }) {
                 </h3>
                 <p className="muted small">
                   {v.type === "BIKE" ? "Bike" : "Car"} · {v.seats} seats{v.color ? ` · ${v.color}` : ""} · owner{" "}
-                  <strong>{v.userId?.name ?? "—"}</strong> ({contact(v.userId)}) · {timeAgo(v.createdAt)}
+                  {v.userId ? (
+                    <a className="name-link" href={`#/users/${v.userId._id}`}>
+                      <strong>{v.userId.name}</strong>
+                    </a>
+                  ) : (
+                    <strong>—</strong>
+                  )} ({contact(v.userId)}) · {timeAgo(v.createdAt)}
                 </p>
               </div>
               <Badge status={v.docsStatus ?? "unsubmitted"} />
@@ -156,7 +151,11 @@ function Licences({ status }: { status: ReviewStatus }) {
           <article key={u._id} className="card review-card">
             <div className="review-head">
               <div>
-                <h3>{u.name}</h3>
+                <h3>
+                    <a className="name-link" href={`#/users/${u._id}`} title="Saare documents dekho">
+                      {u.name}
+                    </a>
+                  </h3>
                 <p className="muted small">
                   {contact(u)} · DL <span className="mono">{u.drivingLicence?.number}</span> · submit{" "}
                   {formatDateTime(u.drivingLicence?.submittedAt)}

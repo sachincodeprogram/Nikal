@@ -15,6 +15,10 @@ const userSchema = new Schema(
     gender: { type: String, enum: ["male", "female", "other"] },
     isVerified: { type: Boolean, default: false },
     banned: { type: Boolean, default: false },
+    // Why and when an admin blocked this account, and which admin did it.
+    banReason: { type: String },
+    bannedAt: { type: Date },
+    bannedBy: { type: Schema.Types.ObjectId, ref: "User" },
     avgRating: { type: Number, default: 0 },
     ratingCount: { type: Number, default: 0 },
     fcmToken: { type: String },

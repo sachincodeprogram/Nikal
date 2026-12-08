@@ -14,20 +14,9 @@ import {
 } from "../components/ui";
 import { contact, DOC_LABELS, formatDateTime, timeAgo } from "../format";
 import { navigate, Route } from "../router";
+import { KYC_REASONS, VERIFIED_VIA } from "../reasons";
 import { ReviewStatus, User } from "../types";
 
-const REASONS = [
-  "Photo saaf nahi hai",
-  "Selfie document ki photo se match nahi hui",
-  "Document par naam profile ke naam se alag hai",
-  "Document fake ya invalid hai",
-];
-
-const VIA: Record<string, string> = {
-  manual: "Admin ne verify kiya",
-  digilocker: "DigiLocker se",
-  cashfree_dl: "DL + selfie se auto-verified",
-};
 
 export default function Kyc({ route }: { route: Route }) {
   const status = (route.query.get("status") as ReviewStatus) || "pending";
@@ -60,7 +49,11 @@ export default function Kyc({ route }: { route: Route }) {
               <div className="person">
                 {u.photo ? <img className="avatar" src={u.photo} alt="" /> : <div className="avatar">{u.name[0]}</div>}
                 <div>
-                  <h3>{u.name}</h3>
+                  <h3>
+                    <a className="name-link" href={`#/users/${u._id}`} title="Saare documents dekho">
+                      {u.name}
+                    </a>
+                  </h3>
                   <p className="muted small">
                     {contact(u)} · joined {timeAgo(u.createdAt)}
                   </p>
@@ -85,7 +78,7 @@ export default function Kyc({ route }: { route: Route }) {
               {u.kyc?.verifiedVia && (
                 <div>
                   <dt>Kaise</dt>
-                  <dd>{VIA[u.kyc.verifiedVia]}</dd>
+                  <dd>{VERIFIED_VIA[u.kyc.verifiedVia]}</dd>
                 </div>
               )}
               {u.kyc?.verifiedName && (
@@ -142,7 +135,7 @@ export default function Kyc({ route }: { route: Route }) {
       {rejecting && (
         <RejectDialog
           title={`${rejecting.name} ki KYC reject karein?`}
-          reasons={REASONS}
+          reasons={KYC_REASONS}
           onConfirm={(reason) =>
             run(() => api.patch(`/admin/users/${rejecting._id}/reject-kyc`, { reason }), `${rejecting.name} ki KYC reject hui`)
           }

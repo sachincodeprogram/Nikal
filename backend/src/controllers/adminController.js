@@ -77,9 +77,35 @@ export const getStats = asyncHandler(async (req, res) => {
 });
 
 export const unbanUser = asyncHandler(async (req, res) => {
-  const user = await User.findByIdAndUpdate(req.params.id, { banned: false }, { new: true });
+  const user = await User.findByIdAndUpdate(
+    req.params.id,
+    { banned: false, $unset: { banReason: 1, bannedAt: 1, bannedBy: 1 } },
+    { new: true }
+  );
   if (!user) return res.status(404).json({ message: "User not found" });
   res.json(user);
+  notifyUser(user._id, {
+    title: "Account unblock ho gaya",
+    body: "Aap phir se Nikal use kar sakte ho.",
+    data: { type: "account_unblocked" },
+  });
+});
+
+// Everything an admin needs to review one user: the profile with all KYC and
+// licence photos, their vehicles, activity counts, and who blocked them.
+export const getUserDetail = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  if (!/^[a-f\d]{24}$/i.test(id)) return res.status(404).json({ message: "User not found" });
+  const user = await User.findById(id).populate("bannedBy", "name email phone");
+  if (!user) return res.status(404).json({ message: "User not found" });
+
+  const [vehicles, ridesPublished, bookingsAsPassenger, reportsAgainst] = await Promise.all([
+    Vehicle.find({ userId: id }).sort({ createdAt: -1 }),
+    Ride.countDocuments({ driverId: id }),
+    Booking.countDocuments({ passengerId: id }),
+    Report.countDocuments({ reportedId: id }),
+  ]);
+  res.json({ user, vehicles, stats: { ridesPublished, bookingsAsPassenger, reportsAgainst } });
 });
 
 export const dismissReport = asyncHandler(async (req, res) => {
@@ -89,12 +115,14 @@ export const dismissReport = asyncHandler(async (req, res) => {
 });
 
 export const listUsers = asyncHandler(async (req, res) => {
-  const { kycStatus } = req.query;
+  const { kycStatus, banned } = req.query;
   // Escaped: an admin typing "+91" must not hit a regex syntax error.
   const q = req.query.q ? new RegExp(escapeRegex(String(req.query.q)), "i") : null;
   const filter = {
     ...(q ? { $or: [{ name: q }, { phone: q }, { email: q }] } : {}),
     ...(kycStatus ? { "kyc.status": kycStatus } : {}),
+    // Older accounts have no `banned` field at all, so "not banned" is $ne.
+    ...(banned === "true" ? { banned: true } : banned === "false" ? { banned: { $ne: true } } : {}),
   };
   const result = await paginate(User, filter, paginationParams(req));
   res.json(result);
@@ -214,9 +242,28 @@ export const rejectDrivingLicence = asyncHandler(async (req, res) => {
 });
 
 export const banUser = asyncHandler(async (req, res) => {
-  const user = await User.findByIdAndUpdate(req.params.id, { banned: true }, { new: true });
-  if (!user) return res.status(404).json({ message: "User not found" });
-  res.json(user);
+  const reason = String(req.body.reason ?? "").trim().slice(0, 300) || "Nikal ki policy ka ullanghan";
+  const target = await User.findById(req.params.id);
+  if (!target) return res.status(404).json({ message: "User not found" });
+  if (target._id.equals(req.user._id)) {
+    return res.status(400).json({ message: "Aap khud ko block nahi kar sakte" });
+  }
+  if (target.isAdmin) {
+    return res.status(400).json({ message: "Admin account block nahi ho sakta — pehle admin access hatao" });
+  }
+
+  target.banned = true;
+  target.banReason = reason;
+  target.bannedAt = new Date();
+  target.bannedBy = req.user._id;
+  await target.save();
+  res.json(target);
+  // Sent while the device token is still on file, so the user learns why.
+  notifyUser(target._id, {
+    title: "Account block ho gaya",
+    body: `${reason}. Sawal ho to Nikal support se sampark karein.`,
+    data: { type: "account_blocked" },
+  });
 });
 
 export const listRides = asyncHandler(async (req, res) => {

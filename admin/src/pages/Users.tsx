@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Badge, ConfirmDialog, ListState, PageHeader, Pagination, RejectDialog, Tabs, useAction, usePaginated } from "../components/ui";
+import { Avatar, Badge, ConfirmDialog, ListState, PageHeader, Pagination, RejectDialog, Tabs, useAction, usePaginated } from "../components/ui";
 import { contact, formatDate } from "../format";
 import { BLOCK_REASONS } from "../reasons";
 import { navigate, Route } from "../router";
@@ -74,7 +74,7 @@ export default function Users({ route }: { route: Route }) {
                   <tr key={u._id} className="clickable" onClick={() => open(u)}>
                     <td>
                       <div className="user-cell">
-                        {u.photo ? <img className="avatar sm" src={u.photo} alt="" /> : <div className="avatar sm">{u.name[0]}</div>}
+                        <Avatar name={u.name} src={u.photo} size="sm" />
                         <button className="link-cell" onClick={(e) => (e.stopPropagation(), open(u))}>
                           <strong>{u.name}</strong>
                           {u.isAdmin && <span className="badge badge-info">admin</span>}
@@ -98,7 +98,7 @@ export default function Users({ route }: { route: Route }) {
                       <Badge status={u.drivingLicence?.status ?? "unsubmitted"} />
                     </td>
                     <td>{u.role === "driver" ? "Driver" : "Passenger"}</td>
-                    <td>{formatDate(u.createdAt)}</td>
+                    <td className="nowrap">{formatDate(u.createdAt)}</td>
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       <button className="btn btn-ghost btn-sm" onClick={() => open(u)}>
                         Documents dekho

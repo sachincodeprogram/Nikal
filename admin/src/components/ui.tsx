@@ -27,6 +27,50 @@ export function Badge({ status, label }: { status: string; label?: string }) {
   return <span className={`badge badge-${TONES[status] ?? "neutral"}`}>{label ?? status}</span>;
 }
 
+/* ---------- Avatar ---------- */
+
+/**
+ * Profile photo, or the name's first letter when there is none or it fails
+ * to load. Google profile photos often refuse requests that carry a
+ * Referer, hence no-referrer.
+ */
+export function Avatar({ name, src, size }: { name: string; src?: string | null; size?: "sm" | "xl" }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
+  const cls = size ? `avatar ${size}` : "avatar";
+  if (!src || broken) {
+    return (
+      <div className={cls} aria-hidden="true">
+        {(name.trim()[0] ?? "?").toUpperCase()}
+      </div>
+    );
+  }
+  return <img className={cls} src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />;
+}
+
+/** Text with a small "copy" button, for ids and phone numbers. */
+export function Copyable({ text, mono }: { text: string; mono?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="copyable">
+      <span className={mono ? "mono" : undefined}>{text}</span>
+      <button
+        type="button"
+        className="copy-btn"
+        title="Copy karo"
+        onClick={() =>
+          navigator.clipboard.writeText(text).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1200);
+          })
+        }
+      >
+        {copied ? "✓" : "⧉"}
+      </button>
+    </span>
+  );
+}
+
 /* ---------- Page header & tabs ---------- */
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {

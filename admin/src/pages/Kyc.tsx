@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import {
+  Avatar,
   Badge,
   ConfirmDialog,
   ListState,
@@ -47,7 +48,7 @@ export default function Kyc({ route }: { route: Route }) {
           <article key={u._id} className="card review-card">
             <div className="review-head">
               <div className="person">
-                {u.photo ? <img className="avatar" src={u.photo} alt="" /> : <div className="avatar">{u.name[0]}</div>}
+                <Avatar name={u.name} src={u.photo} />
                 <div>
                   <h3>
                     <a className="name-link" href={`#/users/${u._id}`} title="Saare documents dekho">

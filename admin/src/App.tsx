@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { Avatar } from "./components/ui";
 import Dashboard from "./pages/Dashboard";
 import DriverDocs from "./pages/DriverDocs";
 import Kyc from "./pages/Kyc";
@@ -101,7 +102,7 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <div className="me">
-            {admin.photo ? <img className="avatar sm" src={admin.photo} alt="" /> : <div className="avatar sm">{admin.name[0]}</div>}
+            <Avatar name={admin.name} src={admin.photo} size="sm" />
             <div>
               <strong>{admin.name}</strong>
               <span>{admin.email ?? admin.phone}</span>

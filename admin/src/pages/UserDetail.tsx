@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Badge, ConfirmDialog, PhotoStrip, RejectDialog, useAction } from "../components/ui";
-import { contact, DOC_LABELS, formatDate, formatDateTime } from "../format";
+import { Avatar, Badge, ConfirmDialog, Copyable, PhotoStrip, RejectDialog, useAction } from "../components/ui";
+import { DOC_LABELS, formatDate, formatDateTime, timeAgo } from "../format";
 import { BLOCK_REASONS, KYC_REASONS, LICENCE_REASONS, VEHICLE_REASONS, VERIFIED_VIA } from "../reasons";
 import { navigate } from "../router";
-import { UserDetail as Detail, Vehicle } from "../types";
+import { ReviewStatus, UserDetail as Detail, Vehicle } from "../types";
 
 type DetailVehicle = Omit<Vehicle, "userId">;
 
@@ -14,7 +14,10 @@ type Pending =
   | { kind: "block" | "unblock" | "verify-kyc" | "reject-kyc" | "verify-dl" | "reject-dl" }
   | { kind: "verify-vehicle" | "reject-vehicle"; vehicle: DetailVehicle };
 
-/** Everything about one user on a single page: identity, documents, vehicles, block. */
+/**
+ * Everything about one user: a summary card with account status and the
+ * block/unblock control on the left, their documents for review on the right.
+ */
 export default function UserDetail({ id }: { id: string }) {
   const { admin } = useAuth();
   const [data, setData] = useState<Detail | null>(null);
@@ -34,7 +37,7 @@ export default function UserDetail({ id }: { id: string }) {
   if (error) {
     return (
       <>
-        <BackLink />
+        <Breadcrumb name="—" />
         <div className="state state-error">⚠ {error}</div>
       </>
     );
@@ -47,233 +50,270 @@ export default function UserDetail({ id }: { id: string }) {
   const bannedBy = typeof u.bannedBy === "object" ? u.bannedBy : null;
   const canBlock = !u.isAdmin && u._id !== admin?._id;
   const dlCoveredByKyc = kyc?.status === "verified" && kyc.docType === "driving_license";
+  const kycStatus: ReviewStatus = kyc?.status ?? "unsubmitted";
+  const dlStatus: ReviewStatus = dlCoveredByKyc ? "verified" : dl?.status ?? "unsubmitted";
+  const vehicleOk = vehicles.some((v) => v.verified);
+  const canDrive = kycStatus === "verified" && dlStatus === "verified" && vehicleOk;
 
   return (
     <>
-      <BackLink />
+      <Breadcrumb name={u.name} />
 
-      <section className="card profile-card">
-        <div className="profile-main">
-          {u.photo ? <img className="avatar xl" src={u.photo} alt="" /> : <div className="avatar xl">{u.name[0]}</div>}
-          <div className="profile-id">
-            <h1>
-              {u.name}
-              {u.isAdmin && <span className="badge badge-info">admin</span>}
-              {u.banned ? <Badge status="banned" label="blocked" /> : <Badge status="verified" label="active" />}
-            </h1>
-            <p className="muted">{contact(u) || "—"}</p>
-            <dl className="facts">
+      <div className="detail-layout">
+        {/* ---------- Left: who this is, and the account controls ---------- */}
+        <aside className="detail-aside">
+          <section className="card summary-card">
+            <div className="summary-top">
+              <Avatar name={u.name} src={u.photo} size="xl" />
+              <h1>{u.name}</h1>
+              <div className="badge-row">
+                {u.banned ? <Badge status="banned" label="Blocked" /> : <Badge status="verified" label="Active" />}
+                {u.isAdmin && <span className="badge badge-info">Admin</span>}
+                {u.isVerified && <span className="badge badge-good">✓ KYC</span>}
+              </div>
+            </div>
+
+            {u.banned && (
+              <div className="block-banner" role="status">
+                <strong>⛔ Account blocked</strong>
+                <span>{u.banReason || "Reason nahi likha gaya"}</span>
+                <span className="block-meta">
+                  {formatDateTime(u.bannedAt)}
+                  {bannedBy ? ` · ${bannedBy.name} ne kiya` : ""}
+                </span>
+              </div>
+            )}
+
+            {canBlock ? (
+              u.banned ? (
+                <button className="btn btn-primary btn-block" onClick={() => setPending({ kind: "unblock" })}>
+                  Unblock karo
+                </button>
+              ) : (
+                <button className="btn btn-danger-outline btn-block" onClick={() => setPending({ kind: "block" })}>
+                  ⛔ Block karo
+                </button>
+              )
+            ) : (
+              <p className="muted small center">
+                {u.isAdmin ? "Admin account block nahi ho sakta." : "Aap apna account block nahi kar sakte."}
+              </p>
+            )}
+
+            <dl className="kv">
+              {u.phone && (
+                <div>
+                  <dt>Phone</dt>
+                  <dd>
+                    <Copyable text={u.phone} />
+                  </dd>
+                </div>
+              )}
+              {u.email && (
+                <div>
+                  <dt>Email</dt>
+                  <dd>
+                    <Copyable text={u.email} />
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Role</dt>
                 <dd>{u.role === "driver" ? "Driver" : "Passenger"}</dd>
               </div>
               <div>
                 <dt>Joined</dt>
-                <dd>{formatDate(u.createdAt)}</dd>
+                <dd title={formatDateTime(u.createdAt)}>
+                  {formatDate(u.createdAt)} <span className="muted">· {timeAgo(u.createdAt)}</span>
+                </dd>
               </div>
               <div>
                 <dt>Rating</dt>
-                <dd>{u.ratingCount ? `★ ${u.avgRating.toFixed(1)} (${u.ratingCount})` : "—"}</dd>
+                <dd>{u.ratingCount ? `★ ${u.avgRating.toFixed(1)} (${u.ratingCount} reviews)` : "Abhi koi review nahi"}</dd>
               </div>
-              {u.phone && u.email && (
-                <div>
-                  <dt>Email</dt>
-                  <dd>{u.email}</dd>
-                </div>
-              )}
               <div>
                 <dt>User ID</dt>
-                <dd className="mono small">{u._id}</dd>
+                <dd>
+                  <Copyable text={u._id} mono />
+                </dd>
               </div>
             </dl>
-          </div>
-        </div>
-        <div className="profile-actions">
-          {canBlock &&
-            (u.banned ? (
-              <button className="btn btn-primary" onClick={() => setPending({ kind: "unblock" })}>
-                Unblock karo
-              </button>
-            ) : (
-              <button className="btn btn-danger" onClick={() => setPending({ kind: "block" })}>
-                Block karo
-              </button>
+          </section>
+
+          <section className="card">
+            <h2 className="aside-title">Activity</h2>
+            <div className="mini-stats">
+              <div>
+                <strong>{stats.ridesPublished}</strong>
+                <span>Rides publish ki</span>
+              </div>
+              <div>
+                <strong>{stats.bookingsAsPassenger}</strong>
+                <span>Bookings</span>
+              </div>
+              <div className={stats.reportsAgainst > 0 ? "alert" : undefined}>
+                <strong>{stats.reportsAgainst}</strong>
+                <span>Reports</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <h2 className="aside-title">Driver bana sakta hai?</h2>
+            <ul className="checklist">
+              <CheckItem ok={kycStatus === "verified"} label="Identity (KYC)" status={kycStatus} />
+              <CheckItem ok={dlStatus === "verified"} label="Driving licence" status={dlStatus} />
+              <CheckItem
+                ok={vehicleOk}
+                label="Verified gaadi"
+                status={vehicleOk ? "verified" : vehicles.length ? "pending" : "unsubmitted"}
+              />
+            </ul>
+            <p className={canDrive ? "ready ready-yes" : "ready ready-no"}>
+              {canDrive ? "✓ Ride publish kar sakta hai" : "Abhi ride publish nahi kar sakta"}
+            </p>
+          </section>
+        </aside>
+
+        {/* ---------- Right: documents to review ---------- */}
+        <div className="detail-main">
+          <DocSection
+            title="Identity (KYC)"
+            status={kycStatus}
+            submittedAt={kyc?.submittedAt}
+            empty={!kyc || kyc.status === "unsubmitted" ? "User ne abhi KYC submit nahi ki." : undefined}
+          >
+            {kyc && kyc.status !== "unsubmitted" && (
+              <>
+                <dl className="facts">
+                  <div>
+                    <dt>Document</dt>
+                    <dd>{DOC_LABELS[kyc.docType ?? ""] ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>Number</dt>
+                    <dd className="mono">{kyc.docNumber ?? "—"}</dd>
+                  </div>
+                  {kyc.verifiedVia && (
+                    <div>
+                      <dt>Kaise verify hua</dt>
+                      <dd>{VERIFIED_VIA[kyc.verifiedVia]}</dd>
+                    </div>
+                  )}
+                  {kyc.verifiedName && (
+                    <div>
+                      <dt>Record par naam</dt>
+                      <dd>{kyc.verifiedName}</dd>
+                    </div>
+                  )}
+                </dl>
+                {kyc.docType === "aadhaar" && kyc.status === "pending" && (
+                  <p className="hint-note">
+                    Aadhaar <strong>masked</strong> hona chahiye (sirf last 4 digit dikhein). Photo me poora number dikhe to
+                    "Masked Aadhaar lagao" reason se reject karo.
+                  </p>
+                )}
+                {kyc.status === "rejected" && kyc.rejectionReason && (
+                  <p className="reject-note">Reject reason: {kyc.rejectionReason}</p>
+                )}
+                <PhotoStrip
+                  size="lg"
+                  photos={[
+                    { label: "Selfie (live)", url: kyc.selfie },
+                    { label: "Document — aage", url: kyc.docPhoto },
+                    { label: "Document — peeche", url: kyc.docPhotoBack },
+                    { label: "Profile photo", url: u.photo },
+                  ]}
+                />
+                <ReviewButtons
+                  status={kyc.status}
+                  onVerify={() => setPending({ kind: "verify-kyc" })}
+                  onReject={() => setPending({ kind: "reject-kyc" })}
+                />
+              </>
+            )}
+          </DocSection>
+
+          <DocSection
+            title="Driving licence"
+            status={dlStatus}
+            submittedAt={dl?.submittedAt}
+            empty={
+              dlCoveredByKyc && (!dl || dl.status === "unsubmitted")
+                ? "KYC driving licence se hui hai — alag licence ki zaroorat nahi."
+                : !dl || dl.status === "unsubmitted"
+                  ? "User ne abhi licence submit nahi kiya."
+                  : undefined
+            }
+          >
+            {dl && dl.status !== "unsubmitted" && (
+              <>
+                <dl className="facts">
+                  <div>
+                    <dt>Licence number</dt>
+                    <dd className="mono">{dl.number ?? "—"}</dd>
+                  </div>
+                </dl>
+                {dl.status === "rejected" && dl.rejectionReason && (
+                  <p className="reject-note">Reject reason: {dl.rejectionReason}</p>
+                )}
+                <PhotoStrip
+                  size="lg"
+                  photos={[
+                    { label: "Licence — aage", url: dl.photo },
+                    { label: "Licence — peeche", url: dl.photoBack },
+                    { label: "KYC selfie", url: kyc?.selfie },
+                  ]}
+                />
+                <ReviewButtons
+                  status={dl.status}
+                  onVerify={() => setPending({ kind: "verify-dl" })}
+                  onReject={() => setPending({ kind: "reject-dl" })}
+                />
+              </>
+            )}
+          </DocSection>
+
+          <DocSection
+            title={`Gaadiyan (${vehicles.length})`}
+            empty={vehicles.length === 0 ? "User ne koi gaadi add nahi ki." : undefined}
+          >
+            {vehicles.map((v) => (
+              <div key={v._id} className="vehicle-block">
+                <div className="review-head">
+                  <div>
+                    <h3>
+                      {v.make} {v.model} <span className="plate">{v.plateNo}</span>
+                    </h3>
+                    <p className="muted small">
+                      {v.type === "BIKE" ? "Bike" : "Car"} · {v.seats} seats{v.color ? ` · ${v.color}` : ""} · added{" "}
+                      {formatDate(v.createdAt)}
+                    </p>
+                  </div>
+                  <Badge status={v.docsStatus ?? "unsubmitted"} />
+                </div>
+                {v.docsStatus === "rejected" && v.rejectionReason && (
+                  <p className="reject-note">Reject reason: {v.rejectionReason}</p>
+                )}
+                <PhotoStrip
+                  photos={[
+                    { label: "RC", url: v.rcPhoto },
+                    { label: "Insurance", url: v.insurancePhoto },
+                    { label: "Gaadi", url: v.photo },
+                  ]}
+                />
+                {v.docsStatus && v.docsStatus !== "unsubmitted" && (
+                  <ReviewButtons
+                    status={v.docsStatus}
+                    onVerify={() => setPending({ kind: "verify-vehicle", vehicle: v })}
+                    onReject={() => setPending({ kind: "reject-vehicle", vehicle: v })}
+                  />
+                )}
+              </div>
             ))}
-          {!canBlock && <span className="muted small">{u.isAdmin ? "Admin account block nahi hota" : ""}</span>}
-        </div>
-      </section>
-
-      {u.banned && (
-        <div className="block-banner" role="status">
-          <strong>Ye account blocked hai.</strong> User app me login ya koi kaam nahi kar sakta.
-          <dl className="facts">
-            <div>
-              <dt>Reason</dt>
-              <dd>{u.banReason || "—"}</dd>
-            </div>
-            <div>
-              <dt>Kab</dt>
-              <dd>{formatDateTime(u.bannedAt)}</dd>
-            </div>
-            <div>
-              <dt>Kisne</dt>
-              <dd>{bannedBy ? bannedBy.name : "—"}</dd>
-            </div>
-          </dl>
-        </div>
-      )}
-
-      <div className="tiles tiles-3">
-        <div className="tile">
-          <span className="tile-label">Rides publish ki</span>
-          <span className="tile-value">{stats.ridesPublished}</span>
-        </div>
-        <div className="tile">
-          <span className="tile-label">Bookings (passenger)</span>
-          <span className="tile-value">{stats.bookingsAsPassenger}</span>
-        </div>
-        <div className={stats.reportsAgainst > 0 ? "tile tile-alert" : "tile"}>
-          <span className="tile-label">Iske khilaaf reports</span>
-          <span className="tile-value">{stats.reportsAgainst}</span>
+          </DocSection>
         </div>
       </div>
-
-      <section className="card doc-section">
-        <div className="card-head">
-          <h2>Identity (KYC)</h2>
-          <Badge status={kyc?.status ?? "unsubmitted"} />
-        </div>
-        {!kyc || kyc.status === "unsubmitted" ? (
-          <p className="muted">KYC abhi submit nahi hui.</p>
-        ) : (
-          <>
-            <dl className="facts">
-              <div>
-                <dt>Document</dt>
-                <dd>{DOC_LABELS[kyc.docType ?? ""] ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Number</dt>
-                <dd className="mono">{kyc.docNumber ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Submit hua</dt>
-                <dd>{formatDateTime(kyc.submittedAt)}</dd>
-              </div>
-              {kyc.verifiedVia && (
-                <div>
-                  <dt>Kaise verify hua</dt>
-                  <dd>{VERIFIED_VIA[kyc.verifiedVia]}</dd>
-                </div>
-              )}
-              {kyc.verifiedName && (
-                <div>
-                  <dt>Record par naam</dt>
-                  <dd>{kyc.verifiedName}</dd>
-                </div>
-              )}
-            </dl>
-            {kyc.status === "rejected" && kyc.rejectionReason && (
-              <p className="reject-note">Reject reason: {kyc.rejectionReason}</p>
-            )}
-            <PhotoStrip
-              size="lg"
-              photos={[
-                { label: "Selfie", url: kyc.selfie },
-                { label: "Document (aage)", url: kyc.docPhoto },
-                { label: "Document (peeche)", url: kyc.docPhotoBack },
-                { label: "Profile photo", url: u.photo },
-              ]}
-            />
-            <ReviewButtons
-              status={kyc.status}
-              onVerify={() => setPending({ kind: "verify-kyc" })}
-              onReject={() => setPending({ kind: "reject-kyc" })}
-            />
-          </>
-        )}
-      </section>
-
-      <section className="card doc-section">
-        <div className="card-head">
-          <h2>Driving licence</h2>
-          <Badge status={dlCoveredByKyc ? "verified" : dl?.status ?? "unsubmitted"} />
-        </div>
-        {dlCoveredByKyc && (!dl || dl.status === "unsubmitted") ? (
-          <p className="muted">KYC driving licence se hui hai, isliye alag licence ki zaroorat nahi.</p>
-        ) : !dl || dl.status === "unsubmitted" ? (
-          <p className="muted">Licence abhi submit nahi hua.</p>
-        ) : (
-          <>
-            <dl className="facts">
-              <div>
-                <dt>Licence number</dt>
-                <dd className="mono">{dl.number ?? "—"}</dd>
-              </div>
-              <div>
-                <dt>Submit hua</dt>
-                <dd>{formatDateTime(dl.submittedAt)}</dd>
-              </div>
-            </dl>
-            {dl.status === "rejected" && dl.rejectionReason && (
-              <p className="reject-note">Reject reason: {dl.rejectionReason}</p>
-            )}
-            <PhotoStrip
-              size="lg"
-              photos={[
-                { label: "Licence (aage)", url: dl.photo },
-                { label: "Licence (peeche)", url: dl.photoBack },
-                { label: "KYC selfie", url: kyc?.selfie },
-              ]}
-            />
-            <ReviewButtons
-              status={dl.status}
-              onVerify={() => setPending({ kind: "verify-dl" })}
-              onReject={() => setPending({ kind: "reject-dl" })}
-            />
-          </>
-        )}
-      </section>
-
-      <section className="card doc-section">
-        <div className="card-head">
-          <h2>Gaadiyan ({vehicles.length})</h2>
-        </div>
-        {vehicles.length === 0 && <p className="muted">Koi gaadi add nahi ki.</p>}
-        {vehicles.map((v) => (
-          <div key={v._id} className="vehicle-block">
-            <div className="review-head">
-              <div>
-                <h3>
-                  {v.make} {v.model} <span className="plate">{v.plateNo}</span>
-                </h3>
-                <p className="muted small">
-                  {v.type === "BIKE" ? "Bike" : "Car"} · {v.seats} seats{v.color ? ` · ${v.color}` : ""} · added{" "}
-                  {formatDate(v.createdAt)}
-                </p>
-              </div>
-              <Badge status={v.docsStatus ?? "unsubmitted"} />
-            </div>
-            {v.docsStatus === "rejected" && v.rejectionReason && (
-              <p className="reject-note">Reject reason: {v.rejectionReason}</p>
-            )}
-            <PhotoStrip
-              photos={[
-                { label: "RC", url: v.rcPhoto },
-                { label: "Insurance", url: v.insurancePhoto },
-                { label: "Gaadi", url: v.photo },
-              ]}
-            />
-            {v.docsStatus && v.docsStatus !== "unsubmitted" && (
-              <ReviewButtons
-                status={v.docsStatus}
-                onVerify={() => setPending({ kind: "verify-vehicle", vehicle: v })}
-                onReject={() => setPending({ kind: "reject-vehicle", vehicle: v })}
-              />
-            )}
-          </div>
-        ))}
-      </section>
 
       {pending?.kind === "block" && (
         <RejectDialog
@@ -302,6 +342,7 @@ export default function UserDetail({ id }: { id: string }) {
             "Selfie aur document ki photo ek hi insaan ki hai",
             "Document par naam profile ke naam se milta hai",
             "Document asli lagta hai aur saaf padha ja raha hai",
+            ...(kyc?.docType === "aadhaar" ? ["Aadhaar masked hai (sirf last 4 digit dikh rahe hain)"] : []),
           ]}
           confirmLabel="Verify karo"
           onConfirm={() => run(() => api.patch(`/admin/users/${u._id}/verify`), `${u.name} verified ✓`)}
@@ -358,11 +399,52 @@ export default function UserDetail({ id }: { id: string }) {
   );
 }
 
-function BackLink() {
+function Breadcrumb({ name }: { name: string }) {
   return (
-    <button className="back-link" onClick={() => (window.history.length > 1 ? window.history.back() : navigate("/users"))}>
-      ← Wapas
-    </button>
+    <nav className="breadcrumb" aria-label="Breadcrumb">
+      <button onClick={() => navigate("/users")}>Users</button>
+      <span aria-hidden="true">/</span>
+      <span>{name}</span>
+    </nav>
+  );
+}
+
+function DocSection({
+  title,
+  status,
+  submittedAt,
+  empty,
+  children,
+}: {
+  title: string;
+  status?: ReviewStatus;
+  submittedAt?: string;
+  empty?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="card doc-section">
+      <div className="doc-head">
+        <div>
+          <h2>{title}</h2>
+          {submittedAt && !empty && <span className="muted small">Submit hua {formatDateTime(submittedAt)}</span>}
+        </div>
+        {status && <Badge status={status} />}
+      </div>
+      {empty ? <p className="empty-note">{empty}</p> : children}
+    </section>
+  );
+}
+
+function CheckItem({ ok, label, status }: { ok: boolean; label: string; status: ReviewStatus }) {
+  return (
+    <li className={ok ? "ok" : undefined}>
+      <span className="check-mark" aria-hidden="true">
+        {ok ? "✓" : status === "pending" ? "…" : status === "rejected" ? "✕" : "–"}
+      </span>
+      {label}
+      <Badge status={status} />
+    </li>
   );
 }
 
@@ -376,7 +458,7 @@ function ReviewButtons({ status, onVerify, onReject }: { status: string; onVerif
       )}
       {status !== "rejected" && (
         <button className="btn btn-danger-soft" onClick={onReject}>
-          Reject
+          {status === "verified" ? "Verification wapas lo (reject)" : "Reject"}
         </button>
       )}
     </div>

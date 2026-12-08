@@ -2,6 +2,9 @@
 // picked, in the app and in a push notification.
 
 export const KYC_REASONS = [
+  // The app asks for a masked Aadhaar (last 4 digits only) and promises to
+  // keep only the last 4 — a photo with the full number breaks that promise.
+  "Masked Aadhaar lagao — photo me poora Aadhaar number dikh raha hai",
   "Photo saaf nahi hai",
   "Selfie document ki photo se match nahi hui",
   "Document par naam profile ke naam se alag hai",

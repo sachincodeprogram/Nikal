@@ -1,0 +1,130 @@
+export type ReviewStatus = "unsubmitted" | "pending" | "verified" | "rejected";
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+}
+
+export interface Person {
+  _id: string;
+  name: string;
+  phone?: string;
+  email?: string;
+}
+
+export interface User extends Person {
+  photo?: string;
+  isVerified: boolean;
+  isAdmin?: boolean;
+  banned?: boolean;
+  role: "passenger" | "driver";
+  avgRating: number;
+  ratingCount: number;
+  createdAt: string;
+  kyc?: {
+    docType?: "aadhaar" | "driving_license" | "passport" | "voter_id";
+    docNumber?: string;
+    docPhoto?: string;
+    docPhotoBack?: string;
+    selfie?: string;
+    status: ReviewStatus;
+    rejectionReason?: string;
+    submittedAt?: string;
+    verifiedVia?: "manual" | "digilocker" | "cashfree_dl";
+    verifiedName?: string;
+  };
+  drivingLicence?: {
+    number?: string;
+    photo?: string;
+    photoBack?: string;
+    status: ReviewStatus;
+    rejectionReason?: string;
+    submittedAt?: string;
+  };
+}
+
+export interface Vehicle {
+  _id: string;
+  userId: Person | null;
+  type: "CAR" | "BIKE";
+  make: string;
+  model: string;
+  color?: string;
+  plateNo: string;
+  seats: number;
+  photo?: string;
+  rcPhoto?: string;
+  insurancePhoto?: string;
+  verified: boolean;
+  docsStatus?: ReviewStatus;
+  rejectionReason?: string;
+  createdAt: string;
+}
+
+export interface Place {
+  name: string;
+}
+
+export interface Ride {
+  _id: string;
+  driverId: Person | null;
+  vehicleId: { make: string; model: string; plateNo: string; type: string } | null;
+  from: Place;
+  to: Place;
+  departureAt: string;
+  seatsTotal: number;
+  seatsLeft: number;
+  pricePerSeat: number;
+  status: "active" | "full" | "started" | "completed" | "cancelled";
+  createdAt: string;
+}
+
+export interface Booking {
+  _id: string;
+  rideId: { from: Place; to: Place; departureAt: string; status: string } | null;
+  passengerId: Person | null;
+  driverId: Person | null;
+  seats: number;
+  amount: number;
+  serviceFee?: number;
+  status: "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
+  createdAt: string;
+}
+
+export interface Report {
+  _id: string;
+  reporterId: Person | null;
+  reportedId: Person | null;
+  reason: string;
+  status: "open" | "reviewing" | "resolved" | "dismissed";
+  createdAt: string;
+}
+
+export interface Payout {
+  _id: string;
+  driverId: Person | null;
+  amount: number;
+  period: string;
+  upiId: string;
+  status: "pending" | "paid";
+  createdAt: string;
+}
+
+export interface Stats {
+  users: number;
+  verifiedUsers: number;
+  kycPending: number;
+  licencesPending: number;
+  vehiclesPending: number;
+  activeRides: number;
+  completedRides: number;
+  bookings: number;
+  openReports: number;
+  pendingPayouts: { count: number; amount: number };
+  gmv: number;
+  serviceFees: number;
+  signupsByDay: { day: string; count: number }[];
+}

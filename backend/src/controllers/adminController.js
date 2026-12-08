@@ -8,10 +8,92 @@ import { notifyUser } from "../services/push.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { paginate, paginationParams } from "../utils/pagination.js";
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Everything the admin dashboard's tiles and signup chart need, in one call.
+export const getStats = asyncHandler(async (req, res) => {
+  // The last 14 calendar days in India time (YYYY-MM-DD), oldest first.
+  const IST_MS = 5.5 * 60 * 60 * 1000;
+  const todayIst = new Date(Date.now() + IST_MS).toISOString().slice(0, 10);
+  const days = Array.from({ length: 14 }, (_, i) =>
+    new Date(Date.parse(todayIst) - (13 - i) * DAY_MS).toISOString().slice(0, 10)
+  );
+  const since = new Date(`${days[0]}T00:00:00+05:30`);
+
+  const [
+    users,
+    verifiedUsers,
+    kycPending,
+    licencesPending,
+    vehiclesPending,
+    activeRides,
+    completedRides,
+    bookings,
+    openReports,
+    pendingPayouts,
+    revenue,
+    signups,
+  ] = await Promise.all([
+    User.countDocuments(),
+    User.countDocuments({ isVerified: true }),
+    User.countDocuments({ "kyc.status": "pending" }),
+    User.countDocuments({ "drivingLicence.status": "pending" }),
+    Vehicle.countDocuments({ docsStatus: "pending" }),
+    Ride.countDocuments({ status: { $in: ["active", "full", "started"] } }),
+    Ride.countDocuments({ status: "completed" }),
+    Booking.countDocuments({ status: { $in: ["confirmed", "completed"] } }),
+    Report.countDocuments({ status: { $in: ["open", "reviewing"] } }),
+    Payout.aggregate([{ $match: { status: "pending" } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: "$amount" } } }]),
+    Booking.aggregate([
+      { $match: { status: { $in: ["confirmed", "completed"] } } },
+      { $group: { _id: null, gmv: { $sum: "$amount" }, fees: { $sum: "$serviceFee" } } },
+    ]),
+    User.aggregate([
+      { $match: { createdAt: { $gte: since } } },
+      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "Asia/Kolkata" } }, count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const byDay = Object.fromEntries(signups.map((d) => [d._id, d.count]));
+  const signupsByDay = days.map((day) => ({ day, count: byDay[day] ?? 0 }));
+
+  res.json({
+    users,
+    verifiedUsers,
+    kycPending,
+    licencesPending,
+    vehiclesPending,
+    activeRides,
+    completedRides,
+    bookings,
+    openReports,
+    pendingPayouts: { count: pendingPayouts[0]?.count ?? 0, amount: pendingPayouts[0]?.amount ?? 0 },
+    gmv: revenue[0]?.gmv ?? 0,
+    serviceFees: revenue[0]?.fees ?? 0,
+    signupsByDay,
+  });
+});
+
+export const unbanUser = asyncHandler(async (req, res) => {
+  const user = await User.findByIdAndUpdate(req.params.id, { banned: false }, { new: true });
+  if (!user) return res.status(404).json({ message: "User not found" });
+  res.json(user);
+});
+
+export const dismissReport = asyncHandler(async (req, res) => {
+  const report = await Report.findByIdAndUpdate(req.params.id, { status: "dismissed" }, { new: true });
+  if (!report) return res.status(404).json({ message: "Report not found" });
+  res.json(report);
+});
+
 export const listUsers = asyncHandler(async (req, res) => {
-  const { q, kycStatus } = req.query;
+  const { kycStatus } = req.query;
+  // Escaped: an admin typing "+91" must not hit a regex syntax error.
+  const q = req.query.q ? new RegExp(escapeRegex(String(req.query.q)), "i") : null;
   const filter = {
-    ...(q ? { $or: [{ name: new RegExp(q, "i") }, { phone: new RegExp(q, "i") }] } : {}),
+    ...(q ? { $or: [{ name: q }, { phone: q }, { email: q }] } : {}),
     ...(kycStatus ? { "kyc.status": kycStatus } : {}),
   };
   const result = await paginate(User, filter, paginationParams(req));

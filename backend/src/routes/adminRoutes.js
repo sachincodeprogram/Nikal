@@ -1,6 +1,9 @@
 import { Router } from "express";
 import {
   banUser,
+  dismissReport,
+  getStats,
+  unbanUser,
   listBookings,
   listDrivingLicences,
   listVehicles,
@@ -23,7 +26,10 @@ const router = Router();
 
 router.use(auth, adminOnly);
 
+router.get("/stats", getStats);
 router.get("/users", listUsers);
+router.patch("/users/:id/unban", unbanUser);
+router.patch("/reports/:id/dismiss", dismissReport);
 router.patch("/users/:id/verify", verifyUser);
 router.patch("/users/:id/reject-kyc", rejectUserKyc);
 router.patch("/users/:id/ban", banUser);

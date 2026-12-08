@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile",
+    "name": "Nikal",
     "slug": "mobile",
     "version": "1.0.0",
     "scheme": "nikal",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.sachincodeprogram.nikal",
-      "versionCode": 5,
+      "versionCode": 6,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",

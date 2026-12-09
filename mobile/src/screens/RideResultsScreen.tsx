@@ -1,11 +1,13 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React from "react";
+import { useFocusEffect } from "@react-navigation/native";
+import React, { useCallback, useRef, useState } from "react";
+import { api } from "../api/client";
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { BikeIcon, CarIcon, ChevronRightIcon, ClockIcon, PinIcon, ShieldCheckIcon, StarIcon } from "../components/icons";
 import { formatDistance, formatTime, pickupTime } from "../utils/geo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
-import { User, Vehicle } from "../types";
+import { Ride, User, Vehicle } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RideResults">;
 
@@ -22,7 +24,24 @@ function initialsOf(name?: string) {
 }
 
 export default function RideResultsScreen({ route, navigation }: Props) {
-  const { rides, dropTo } = route.params;
+  const { dropTo, query } = route.params;
+  const [rides, setRides] = useState<Ride[]>(route.params.rides);
+  // Coming back (after booking, or later) shows fresh seats and prices, not
+  // the list as it was when they searched.
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      if (!query) return;
+      api
+        .get("/rides/search", { params: query })
+        .then(({ data }) => setRides(data))
+        .catch(() => {});
+    }, [query])
+  );
 
   if (rides.length === 0) {
     return (

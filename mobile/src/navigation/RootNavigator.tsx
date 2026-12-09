@@ -33,7 +33,7 @@ export type RootStackParamList = {
   Login: undefined;
   Home: undefined;
   Search: undefined;
-  RideResults: { rides: Ride[]; dropTo?: SearchPlace };
+  RideResults: { rides: Ride[]; dropTo?: SearchPlace; query?: Record<string, string | number> };
   RideDetail: { rideId: string; preferPickupId?: string | null; dropTo?: SearchPlace };
   PublishRide: undefined;
   MyBookings: undefined;

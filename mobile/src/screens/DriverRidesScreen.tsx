@@ -259,8 +259,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                 <ClockIcon size={13} color={colors.ink400} />
                 <Text style={styles.metaText}>
                   {when(item.departureAt)}
-                  {"  ·  "}
-                  {item.seatsLeft} seats khaali
+                  {OPEN_RIDE.includes(item.status) ? `  ·  ${seatsText(item.seatsLeft)} khaali` : ""}
                 </Text>
               </View>
 
@@ -384,6 +383,26 @@ export default function DriverRidesScreen({ navigation }: Props) {
                             <Text style={styles.requestAmount}>Cancelled</Text>
                           )}
                         </View>
+                      </View>
+                    ))}
+                  </>
+                );
+              })()}
+
+              {(() => {
+                // Passengers whose seats went when the ride itself was cancelled.
+                const told = (item.bookings ?? []).filter((b) => b.status === "cancelled" && b.cancellation?.rideCancelled);
+                if (item.status !== "cancelled" || told.length === 0) return null;
+                return (
+                  <>
+                    <View style={styles.hr} />
+                    <Text style={styles.sectionLabel}>Inki booking cancel hui (notification gaya)</Text>
+                    {told.map((b) => (
+                      <View key={b._id} style={styles.requestRow}>
+                        <Text style={[styles.requestName, styles.dimmed, { flex: 1 }]} numberOfLines={1}>
+                          {(b.passengerId as User)?.name ?? "Passenger"} · {seatsText(b.seats)}
+                          {b.drop?.name ? ` · ${b.drop.name} tak` : ""}
+                        </Text>
                       </View>
                     ))}
                   </>

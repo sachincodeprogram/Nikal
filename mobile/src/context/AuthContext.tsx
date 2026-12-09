@@ -28,11 +28,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       const token = await loadStoredToken();
       if (token) {
-        try {
-          const { data } = await api.get("/users/me");
-          setUser(data);
-        } catch {
-          await setAuthToken(null);
+        // Retry a few times: the server may be waking up or the network slow.
+        // Only a 401 (token no longer valid) logs the user out.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            const { data } = await api.get("/users/me");
+            setUser(data);
+            break;
+          } catch (err: any) {
+            if (err?.response?.status === 401) {
+              await setAuthToken(null);
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
+          }
         }
       }
       setLoading(false);

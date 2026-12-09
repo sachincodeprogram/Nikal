@@ -1,5 +1,6 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect } from "@react-navigation/native";
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {
@@ -11,7 +12,9 @@ import {
   TicketIcon,
   UserIcon,
 } from "../components/icons";
+import UnreadBadge from "../components/UnreadBadge";
 import { useAuth } from "../context/AuthContext";
+import { useUnread } from "../context/UnreadContext";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 
@@ -61,6 +64,13 @@ const ACTIONS: {
 
 export default function HomeScreen({ navigation }: Props) {
   const { user, logout } = useAuth();
+  const unread = useUnread();
+  // New chat messages on the card where that chat lives.
+  const unreadOn: Partial<Record<keyof RootStackParamList, number>> = {
+    DriverRides: unread.asDriver,
+    MyBookings: unread.asPassenger,
+  };
+  useFocusEffect(unread.refresh);
 
   return (
     <View style={styles.container}>
@@ -87,9 +97,14 @@ export default function HomeScreen({ navigation }: Props) {
       <View style={styles.grid}>
         {ACTIONS.map((a) => (
           <TouchableOpacity key={a.screen} style={styles.card} onPress={() => navigation.navigate(a.screen as any)}>
-            <View style={[styles.cardIcon, { backgroundColor: a.tint }]}>{a.icon(a.iconColor)}</View>
+            <View style={[styles.cardIcon, { backgroundColor: a.tint }]}>
+              {a.icon(a.iconColor)}
+              <UnreadBadge count={unreadOn[a.screen] ?? 0} />
+            </View>
             <Text style={styles.cardTitle}>{a.label}</Text>
-            <Text style={styles.cardSub}>{a.sub}</Text>
+            <Text style={[styles.cardSub, !!unreadOn[a.screen] && styles.cardSubUnread]}>
+              {unreadOn[a.screen] ? `${unreadOn[a.screen]} naya message` : a.sub}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -178,6 +193,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: 10,
   },
+  cardSubUnread: { color: colors.danger, fontFamily: fonts.bold },
   cardIcon: { width: 38, height: 38, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   adminCard: {
     flexDirection: "row",

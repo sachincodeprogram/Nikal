@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import { formatTime, liveTripAvailable, liveTripOpen, openDirections, pickupTime } from "../utils/geo";
 import UserActionsSheet from "../components/UserActionsSheet";
+import UnreadBadge from "../components/UnreadBadge";
+import { useUnread } from "../context/UnreadContext";
 import CancelSheet, { CancelPayload } from "../components/CancelSheet";
 import CancellationInfo from "../components/CancellationInfo";
 import { RootStackParamList } from "../navigation/RootNavigator";
@@ -39,6 +41,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
+  const unread = useUnread();
 
   const load = useCallback(() => {
     api.get("/bookings/mine").then(({ data }) => setBookings(data));
@@ -148,6 +151,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
                       onPress={() => navigation.navigate("Chat", { bookingId: item._id, otherUserName: driver?.name })}
                     >
                       <ChatIcon size={16} color={colors.blue} />
+                      <UnreadBadge count={unread.byBooking[item._id] ?? 0} />
                     </TouchableOpacity>
                   )}
                   <TouchableOpacity style={styles.iconBtn} onPress={() => setActionsFor(item)} hitSlop={6}>

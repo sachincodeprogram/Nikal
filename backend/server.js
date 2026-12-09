@@ -19,6 +19,7 @@ import adminRoutes from "./src/routes/adminRoutes.js";
 import { notFound, errorHandler } from "./src/middleware/errorHandler.js";
 import { initSockets } from "./src/sockets/index.js";
 import { startRideExpiry } from "./src/services/rideExpiry.js";
+import Message from "./src/models/Message.js";
 
 const app = express();
 
@@ -53,6 +54,11 @@ const port = process.env.PORT ? Number(process.env.PORT) : 4000;
 
 const start = async () => {
   await connectDB();
+  // Messages sent before read tracking existed count as read, so old chats
+  // don't all light up with a red dot. New messages always carry readAt.
+  Message.updateMany({ readAt: { $exists: false } }, { $set: { readAt: new Date() } }).catch((err) =>
+    console.error("[messages] read backfill failed:", err.message)
+  );
   const httpServer = http.createServer(app);
   initSockets(httpServer);
   startRideExpiry();

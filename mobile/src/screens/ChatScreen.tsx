@@ -16,6 +16,7 @@ import { api } from "../api/client";
 import { connectSocket } from "../api/socket";
 import { SendIcon } from "../components/icons";
 import { useAuth } from "../context/AuthContext";
+import { useUnread } from "../context/UnreadContext";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, spacing } from "../theme";
 import { Message } from "../types";
@@ -33,6 +34,13 @@ export default function ChatScreen({ route }: Props) {
   const socketRef = useRef<Socket | null>(null);
   const listRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
+  const { setOpenChat, markRead } = useUnread();
+
+  // While this chat is on screen its messages count as read.
+  useEffect(() => {
+    setOpenChat(bookingId);
+    return () => setOpenChat(null);
+  }, [bookingId, setOpenChat]);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +60,7 @@ export default function ChatScreen({ route }: Props) {
       socket.on("message:new", (message: Message) => {
         if (message.bookingId === bookingId) {
           setMessages((prev) => [...prev, message]);
+          if (message.from !== user?._id) markRead(bookingId);
         }
       });
       socket.on("chat:notice", (n: { bookingId: string; text: string }) => {

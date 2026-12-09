@@ -27,11 +27,16 @@ function pickupLine(ride, booking) {
   return `Pickup ${i >= 0 ? i + 1 : 1}: ${name}, ${when}`;
 }
 
+function dropLine(ride, booking) {
+  const name = booking.drop?.name || ride.to?.name;
+  return `Drop: ${name} · ₹${booking.amount}`;
+}
+
 export function notifyNewBooking(ride, booking, passengerName) {
   const confirmed = booking.status === "confirmed";
   notifyUser(ride.driverId, {
     title: confirmed ? "Nayi booking confirm hui" : "Nayi booking request",
-    body: `${passengerName ?? "Passenger"}, ${booking.seats} seat · ${pickupLine(ride, booking)}${confirmed ? "" : " · Approve ya reject karo"}`,
+    body: `${passengerName ?? "Passenger"}, ${booking.seats} seat · ${pickupLine(ride, booking)} · ${dropLine(ride, booking)}${confirmed ? "" : " · Approve ya reject karo"}`,
     data: { screen: "DriverRides", rideId: ride._id },
   });
 }
@@ -41,7 +46,7 @@ export function notifyBookingDecision(ride, booking) {
   notifyUser(booking.passengerId, {
     title: confirmed ? "Booking confirm ho gayi" : "Booking request reject hui",
     body: confirmed
-      ? `${ride.from.name} → ${ride.to.name} · ${pickupLine(ride, booking)}`
+      ? `${pickupLine(ride, booking)} · ${dropLine(ride, booking)}`
       : `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}. Doosri ride dhoondh sakte ho.`,
     data: { screen: "MyBookings", rideId: ride._id },
   });

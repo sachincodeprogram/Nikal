@@ -115,6 +115,17 @@ export default function MyBookingsScreen({ navigation }: Props) {
                 </View>
               )}
 
+              <View style={styles.dropRow}>
+                <View style={styles.dropDot} />
+                <Text style={styles.dropText} numberOfLines={1}>
+                  Drop: {item.drop?.name || ride?.to?.name}
+                </Text>
+                <Text style={styles.fareText}>
+                  ₹{item.amount}
+                  {item.seats > 1 ? ` · ${item.seats} seats` : ""}
+                </Text>
+              </View>
+
               {item.status === "confirmed" && ride?._id && liveTripAvailable(ride.departureAt, ride.status) && (
                 <TouchableOpacity style={styles.liveBtn} onPress={() => navigation.navigate("LiveTrip", { rideId: ride._id })}>
                   {liveTripOpen(ride.departureAt) && <View style={styles.liveDot} />}
@@ -218,6 +229,10 @@ const styles = StyleSheet.create({
   hr: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   footerLink: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dropRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 },
+  dropDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.ink900, marginLeft: 4 },
+  dropText: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink700 },
+  fareText: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.accentDark },
   cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
   rateText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
   footerActions: { flexDirection: "row", gap: spacing.md, marginLeft: "auto" },

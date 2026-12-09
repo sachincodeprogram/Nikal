@@ -110,6 +110,8 @@ export interface Booking {
   seats: number;
   amount: number;
   serviceFee?: number;
+  pickup?: { name?: string };
+  drop?: { name?: string };
   status: "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
   cancellation?: Cancellation;
   createdAt: string;

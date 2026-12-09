@@ -131,6 +131,11 @@ export function Bookings() {
                     {b.rideId ? (
                       <>
                         {b.rideId.from.name} <span className="muted">→</span> {b.rideId.to.name}
+                        {(b.pickup?.name || b.drop?.name) && (
+                          <span className="muted small block">
+                            Safar: {b.pickup?.name ?? b.rideId.from.name} → {b.drop?.name ?? b.rideId.to.name}
+                          </span>
+                        )}
                       </>
                     ) : (
                       "—"

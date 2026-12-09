@@ -24,6 +24,9 @@ const bookingSchema = new Schema(
     // The ride's pickup point the passenger chose (Ride.pickupPoints[]._id).
     pickupPointId: { type: Schema.Types.ObjectId },
     drop: stopSchema,
+    // Set when the passenger gets off at one of the ride's pins; unset for
+    // the end of the route or a searched place.
+    dropPointId: { type: Schema.Types.ObjectId },
     amount: { type: Number, required: true },
     serviceFee: { type: Number, default: 0 },
     status: {

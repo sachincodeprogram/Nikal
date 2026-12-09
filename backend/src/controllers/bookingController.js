@@ -4,7 +4,7 @@ import User from "../models/User.js";
 import { parseCancellation } from "../services/cancellation.js";
 import { refundPayment } from "../services/payments.js";
 import { forgetPassenger, refreshTripPlan } from "../services/liveTrip.js";
-import { choosePickupPoint } from "../services/pickupPoints.js";
+import { chooseDrop, choosePickupPoint } from "../services/pickupPoints.js";
 import { notifyBookingCancelled, notifyBookingDecision, notifyNewBooking } from "../services/tripNotifications.js";
 import { matchRide } from "../services/rideMatching.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -17,12 +17,15 @@ function toGeoStop({ name, lat, lng }) {
 }
 
 export const createBooking = asyncHandler(async (req, res) => {
-  const { rideId, seats, pickup, drop } = req.body;
+  const { rideId, seats, pickup, drop, dropPointId } = req.body;
+  // Where they get off: dropPointId ("end" or one of the ride's pins), or
+  // drop coordinates (a searched place, and older app builds).
+  const hasDrop = !!dropPointId || (drop?.lat != null && drop?.lng != null);
 
-  if (!rideId || !seats || pickup?.lat == null || pickup?.lng == null || drop?.lat == null || drop?.lng == null) {
+  if (!rideId || !seats || pickup?.lat == null || pickup?.lng == null || !hasDrop) {
     return res
       .status(400)
-      .json({ message: "rideId, seats, pickup {lat,lng} and drop {lat,lng} are required" });
+      .json({ message: "rideId, seats, pickup {lat,lng} and dropPointId or drop {lat,lng} are required" });
   }
   if (seats < 1) return res.status(400).json({ message: "seats must be at least 1" });
   // Off by default while the app is new; set REQUIRE_KYC_FOR_BOOKING=true to
@@ -56,9 +59,13 @@ export const createBooking = asyncHandler(async (req, res) => {
     boardAt = { name: point.name, lat, lng };
   }
 
-  const match = matchRide(ride, boardAt, drop);
+  const dropChoice = chooseDrop(ride, dropPointId, drop);
+  if (dropChoice.error) return res.status(400).json({ message: dropChoice.error });
+  const getOffAt = dropChoice.drop;
+
+  const match = matchRide(ride, boardAt, getOffAt);
   if (!match) {
-    return res.status(400).json({ message: "Pickup/drop is not on this ride's route" });
+    return res.status(400).json({ message: "Drop point pickup ke baad route par hona chahiye. Aage wala point chuno." });
   }
 
   const autoConfirm = ride.approval === "auto";
@@ -70,7 +77,8 @@ export const createBooking = asyncHandler(async (req, res) => {
     seats,
     pickup: toGeoStop(boardAt),
     pickupPointId: point?._id,
-    drop: toGeoStop(drop),
+    drop: toGeoStop(getOffAt),
+    dropPointId: dropChoice.dropPointId,
     amount: match.passengerFare * seats,
     status: autoConfirm ? "confirmed" : "pending",
   });

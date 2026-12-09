@@ -100,6 +100,7 @@ export interface Ride {
   to: GeoPlace;
   routePolyline?: string | null;
   pickupPoints?: PickupPoint[];
+  stops?: RideStops; // only on GET /rides/:id
   waitMin?: number; // how long the driver waits at a pickup point
   departureAt: string;
   seatsTotal: number;
@@ -118,6 +119,27 @@ export interface Ride {
 
 export type BookingStatus = "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
 
+// Where a passenger can get on and off a ride, and the seat fare between
+// each pair (GET /rides/:id). Pickup keys: pin id or "start"; drop keys: pin
+// id, "end" or "search" (the place they searched for).
+export interface RideStop {
+  key: string;
+  kind?: "point" | "search" | "end";
+  _id?: string;
+  name: string;
+  note?: string;
+  offsetMin?: number;
+  lat: number;
+  lng: number;
+  alongKm?: number;
+}
+
+export interface RideStops {
+  pickups: RideStop[];
+  drops: RideStop[];
+  fares: Record<string, Record<string, number>>;
+}
+
 export interface Booking {
   _id: string;
   rideId: string | Ride;
@@ -128,6 +150,8 @@ export interface Booking {
   status: BookingStatus;
   pickup?: GeoPlace;
   pickupPointId?: string;
+  drop?: GeoPlace;
+  dropPointId?: string;
   cancellation?: Cancellation;
 }
 

@@ -11,6 +11,8 @@ export type MapPoint = {
   label: string; // shown inside the numbered pin, e.g. "1"
   title: string;
   description?: string;
+  // "drop": where the passenger gets off, drawn dark instead of green.
+  tone?: "pickup" | "drop";
 };
 
 type Props = {
@@ -88,6 +90,7 @@ export default function RideMap(props: Props) {
         )}
         {points.map((p) => {
           const active = p.key === selectedKey;
+          const drop = p.tone === "drop";
           return (
             <Marker
               key={`${p.key}-${active ? 1 : 0}`}
@@ -95,14 +98,14 @@ export default function RideMap(props: Props) {
               title={p.title}
               description={p.description}
               anchor={{ x: 0.5, y: 1 }}
-              zIndex={active ? 10 : 1}
+              zIndex={active || drop ? 10 : 1}
               onPress={() => onSelect?.(p.key)}
             >
               <View style={styles.pinWrap}>
-                <View style={[styles.pin, active && styles.pinActive]}>
-                  <Text style={[styles.pinText, active && styles.pinTextActive]}>{p.label}</Text>
+                <View style={[styles.pin, active && styles.pinActive, drop && styles.pinDrop]}>
+                  <Text style={[styles.pinText, (active || drop) && styles.pinTextActive]}>{p.label}</Text>
                 </View>
-                <View style={[styles.pinTail, active && styles.pinTailActive]} />
+                <View style={[styles.pinTail, active && styles.pinTailActive, drop && styles.pinTailDrop]} />
               </View>
             </Marker>
           );
@@ -201,6 +204,8 @@ const styles = StyleSheet.create({
     marginTop: -1,
   },
   pinTailActive: { borderTopColor: colors.accentDark },
+  pinDrop: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
+  pinTailDrop: { borderTopColor: colors.ink900 },
   dropDot: {
     width: 16,
     height: 16,

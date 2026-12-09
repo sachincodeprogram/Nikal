@@ -22,7 +22,7 @@ function initialsOf(name?: string) {
 }
 
 export default function RideResultsScreen({ route, navigation }: Props) {
-  const { rides } = route.params;
+  const { rides, dropTo } = route.params;
 
   if (rides.length === 0) {
     return (
@@ -45,7 +45,7 @@ export default function RideResultsScreen({ route, navigation }: Props) {
         return (
           <TouchableOpacity
             style={styles.card}
-            onPress={() => navigation.navigate("RideDetail", { rideId: item._id, preferPickupId: item.nearestPickup?._id })}
+            onPress={() => navigation.navigate("RideDetail", { rideId: item._id, preferPickupId: item.nearestPickup?._id, dropTo })}
             activeOpacity={0.75}
           >
             <View style={styles.rowBetween}>
@@ -94,6 +94,11 @@ export default function RideResultsScreen({ route, navigation }: Props) {
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={styles.price}>₹{Math.round(item.passengerFare ?? item.pricePerSeat)}</Text>
+                {dropTo?.name ? (
+                  <Text style={styles.seats} numberOfLines={1}>
+                    {dropTo.name.split(",")[0]} tak
+                  </Text>
+                ) : null}
                 <Text style={styles.seats}>{item.seatsLeft} seats left</Text>
               </View>
             </View>

@@ -15,7 +15,7 @@ import { BikeIcon, CalendarIcon, CarIcon, DotsIcon, PinIcon, SeatIcon, ShieldChe
 import UserActionsSheet from "../components/UserActionsSheet";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
-import { placeLat, placeLng, Ride, User, Vehicle } from "../types";
+import { placeLat, placeLng, Ride, RideStop, RideStops, User, Vehicle } from "../types";
 import RideMap from "../components/RideMap";
 import { formatTime, openDirections, pickupTime, ridePickupPoints, routeLine, toLatLng } from "../utils/geo";
 
@@ -23,32 +23,75 @@ type Props = NativeStackScreenProps<RootStackParamList, "RideDetail">;
 
 const pointKey = (id: string) => id || "start";
 
+// The server sends where one can get on and off and the fare between each
+// pair. An older server sends only pickup points, each priced to the end.
+function stopsOf(ride: Ride): RideStops {
+  if (ride.stops) return ride.stops;
+  const pickups = ridePickupPoints(ride).map((p) => ({
+    key: pointKey(p._id),
+    _id: p._id,
+    name: p.name,
+    note: p.note,
+    offsetMin: p.offsetMin,
+    lat: p.loc.coordinates[1],
+    lng: p.loc.coordinates[0],
+  }));
+  const end: RideStop = { key: "end", kind: "end", name: ride.to.name, lat: placeLat(ride.to), lng: placeLng(ride.to) };
+  const fares = Object.fromEntries(
+    ridePickupPoints(ride).map((p) => [pointKey(p._id), { end: p.fare ?? ride.pricePerSeat }])
+  );
+  return { pickups, drops: [end], fares };
+}
+
+function dropSub(d: RideStop, departureAt: string) {
+  if (d.kind === "end") return "Ride ki aakhri manzil";
+  if (d.kind === "search") return "Aapki search ki gayi jagah";
+  return `Driver ka point · lagbhag ${formatTime(pickupTime(departureAt, d.offsetMin ?? 0))}`;
+}
+
 export default function RideDetailScreen({ route }: Props) {
-  const { rideId, preferPickupId } = route.params;
+  const { rideId, preferPickupId, dropTo } = route.params;
   const insets = useSafeAreaInsets();
   const [ride, setRide] = useState<Ride | null>(null);
   const [booking, setBooking] = useState(false);
   const [showActions, setShowActions] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [dropKey, setDropKey] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get(`/rides/${rideId}`).then(({ data }: { data: Ride }) => {
+    const params = dropTo ? { dropLat: dropTo.lat, dropLng: dropTo.lng, dropName: dropTo.name } : undefined;
+    api.get(`/rides/${rideId}`, { params }).then(({ data }: { data: Ride }) => {
       setRide(data);
       const points = ridePickupPoints(data);
       // Pre-select the point nearest to where they searched from, if known.
       const preferred = preferPickupId && points.find((p) => p._id === preferPickupId);
-      if (preferred) setSelectedKey(pointKey(preferred._id));
-      else if (points.length === 1) setSelectedKey(pointKey(points[0]._id));
+      const pickKey = preferred ? pointKey(preferred._id) : points.length === 1 ? pointKey(points[0]._id) : null;
+      if (pickKey) setSelectedKey(pickKey);
+      // Get off where they searched for if the ride passes it, else at the end.
+      const st = stopsOf(data);
+      const wanted = st.drops.some((d) => d.key === "search") ? "search" : "end";
+      if (!pickKey || st.fares[pickKey]?.[wanted] != null) setDropKey(wanted);
     });
   }, [rideId]);
 
-  // The passenger boards at one of the driver's pickup points and rides to
-  // the end of the route.
+  // A new pickup can make the chosen drop impossible (it is behind them).
+  function choosePickup(key: string) {
+    setSelectedKey(key);
+    if (ride && dropKey && stopsOf(ride).fares[key]?.[dropKey] == null) setDropKey(null);
+  }
+
+  // The passenger boards at one of the driver's pickup points and gets off at
+  // a later pin, the end of the route or the place they searched for.
   async function book() {
     if (!ride) return;
     const point = ridePickupPoints(ride).find((p) => pointKey(p._id) === selectedKey);
     if (!point) {
       Alert.alert("Pickup point chuno", "Map ya list me se woh jagah chuno jahan aap driver se miloge.");
+      return;
+    }
+    const dropStop = stopsOf(ride).drops.find((d) => d.key === dropKey);
+    if (!dropStop) {
+      Alert.alert("Drop point chuno", "Woh jagah chuno jahan aap utroge. Kiraya wahin tak ka lagega.");
       return;
     }
     setBooking(true);
@@ -58,7 +101,8 @@ export default function RideDetailScreen({ route }: Props) {
         seats: 1,
         pickupPointId: point._id || undefined,
         pickup: { name: point.name, lat: point.loc.coordinates[1], lng: point.loc.coordinates[0] },
-        drop: { name: ride.to.name, lat: placeLat(ride.to), lng: placeLng(ride.to) },
+        dropPointId: dropStop.kind === "search" ? undefined : dropStop.key,
+        drop: { name: dropStop.name, lat: dropStop.lat, lng: dropStop.lng },
       });
       const when = formatTime(pickupTime(ride.departureAt, point.offsetMin));
       Alert.alert(
@@ -66,7 +110,7 @@ export default function RideDetailScreen({ route }: Props) {
         (data.status === "confirmed"
           ? "Aapki seat confirm ho gayi hai."
           : "Driver approve karega to confirm hogi.") +
-          `\n\nPickup: ${point.name}, ${when}. Time se 5 minute pehle pahunch jaana, driver ${ride.waitMin ?? 3} min tak rukega. ` +
+          `\n\nPickup: ${point.name}, ${when}\nDrop: ${dropStop.name}\nKiraya: ₹${data.amount}\n\nTime se 5 minute pehle pahunch jaana, driver ${ride.waitMin ?? 3} min tak rukega. ` +
           "Driver aane se pehle aur pahunchte hi app notification bhejega, call karne ki zaroorat nahi."
       );
     } catch (err: any) {
@@ -89,7 +133,34 @@ export default function RideDetailScreen({ route }: Props) {
   const isBike = vehicle?.type === "BIKE";
   const points = ridePickupPoints(ride);
   const selected = points.find((p) => pointKey(p._id) === selectedKey);
-  const fare = selected?.fare ?? ride.pricePerSeat;
+  const stops = stopsOf(ride);
+  const pickupFares = selectedKey ? stops.fares[selectedKey] ?? {} : null;
+  // Drops after the chosen pickup (or anywhere reachable, before one is chosen).
+  const dropChoices = stops.drops.filter((d) =>
+    pickupFares ? pickupFares[d.key] != null : Object.values(stops.fares).some((f) => f[d.key] != null)
+  );
+  const dropStop = dropChoices.find((d) => d.key === dropKey);
+  const fare = selectedKey && dropKey ? stops.fares[selectedKey]?.[dropKey] : undefined;
+  const cheapestTo = (key: string) => {
+    const all = Object.values(stops.fares)
+      .map((f) => f[key])
+      .filter((n): n is number => n != null);
+    return all.length ? Math.min(...all) : undefined;
+  };
+  // The chosen drop on the map, drawn dark. The destination has its own dot.
+  const dropPin =
+    dropStop && dropStop.kind !== "end"
+      ? [
+          {
+            key: `drop:${dropStop.key}`,
+            coordinate: { latitude: dropStop.lat, longitude: dropStop.lng },
+            label: "Utro",
+            title: dropStop.name,
+            description: "Yahan utroge",
+            tone: "drop" as const,
+          },
+        ]
+      : [];
   const fromLL = toLatLng(ride.from);
   const toLL = toLatLng(ride.to);
 
@@ -129,15 +200,22 @@ export default function RideDetailScreen({ route }: Props) {
             from={fromLL}
             to={toLL}
             route={routeLine(ride.routePolyline, fromLL, toLL)}
-            points={points.map((p, i) => ({
-              key: pointKey(p._id),
-              coordinate: toLatLng(p),
-              label: String(i + 1),
-              title: p.name,
-              description: formatTime(pickupTime(ride.departureAt, p.offsetMin)),
-            }))}
+            points={[
+              ...points
+                .map((p, i) => ({
+                  key: pointKey(p._id),
+                  coordinate: toLatLng(p),
+                  label: String(i + 1),
+                  title: p.name,
+                  description: formatTime(pickupTime(ride.departureAt, p.offsetMin)),
+                }))
+                .filter((p) => `drop:${p.key}` !== dropPin[0]?.key),
+              ...dropPin,
+            ]}
             selectedKey={selectedKey}
-            onSelect={setSelectedKey}
+            onSelect={(key) => {
+              if (!key.startsWith("drop:")) choosePickup(key);
+            }}
           />
           {points.map((p, i) => {
             const key = pointKey(p._id);
@@ -146,7 +224,7 @@ export default function RideDetailScreen({ route }: Props) {
               <TouchableOpacity
                 key={key}
                 style={[styles.pointRow, active && styles.pointRowActive]}
-                onPress={() => setSelectedKey(key)}
+                onPress={() => choosePickup(key)}
                 activeOpacity={0.8}
               >
                 <View style={[styles.radio, active && styles.radioActive]}>
@@ -169,13 +247,56 @@ export default function RideDetailScreen({ route }: Props) {
                     </TouchableOpacity>
                   )}
                 </View>
-                <Text style={styles.pointFare}>₹{p.fare ?? ride.pricePerSeat}</Text>
+                {dropKey && stops.fares[key]?.[dropKey] != null && (
+                  <Text style={styles.pointFare}>₹{stops.fares[key][dropKey]}</Text>
+                )}
               </TouchableOpacity>
             );
           })}
           <Text style={styles.pointHint}>
             Driver sirf inhi points par rukega, aur har point par {ride.waitMin ?? 3} min tak wait karega. Time se 5 min pehle pahunchna. Driver aate hi app aapko notification bhejega, call karne ki zaroorat nahi.
           </Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.label}>Kahan utroge? Drop point chuno</Text>
+          {dropChoices.length === 0 ? (
+            <Text style={styles.pointHint}>Is pickup ke baad route par koi drop point nahi hai. Pehle wala pickup chuno.</Text>
+          ) : (
+            dropChoices.map((d) => {
+              const active = d.key === dropKey;
+              const price = pickupFares ? pickupFares[d.key] : cheapestTo(d.key);
+              return (
+                <TouchableOpacity
+                  key={d.key}
+                  style={[styles.pointRow, active && styles.dropRowActive]}
+                  onPress={() => setDropKey(d.key)}
+                  activeOpacity={0.8}
+                >
+                  <View style={[styles.radio, active && styles.radioDrop]}>
+                    {active && <View style={[styles.radioDot, styles.radioDotDrop]} />}
+                  </View>
+                  <View style={[styles.dropIcon, active && styles.dropIconActive]}>
+                    <PinIcon size={12} color={active ? colors.white : colors.ink700} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pointName} numberOfLines={2}>
+                      {d.name}
+                    </Text>
+                    <Text style={styles.pointMeta} numberOfLines={1}>
+                      {dropSub(d, ride.departureAt)}
+                    </Text>
+                  </View>
+                  {price != null && (
+                    <Text style={styles.dropFare}>
+                      {pickupFares ? "" : "se "}₹{price}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })
+          )}
+          <Text style={styles.pointHint}>Kiraya utni hi doori ka lagega jitna aap safar karoge.</Text>
         </View>
 
         <View style={styles.card}>
@@ -233,24 +354,51 @@ export default function RideDetailScreen({ route }: Props) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>Price</Text>
-          <View style={styles.priceRow}>
-            <Text style={styles.price}>₹{ride.pricePerSeat}</Text>
-            <Text style={styles.priceUnit}>/ seat</Text>
-          </View>
+          <Text style={styles.label}>Aapka kiraya</Text>
+          {fare != null && selected && dropStop ? (
+            <>
+              <View style={styles.priceRow}>
+                <Text style={styles.price}>₹{fare}</Text>
+                <Text style={styles.priceUnit}>/ seat</Text>
+              </View>
+              <View style={styles.tripLine}>
+                <View style={[styles.tripDot, { backgroundColor: colors.accent }]} />
+                <Text style={styles.tripText} numberOfLines={1}>
+                  {selected.name}
+                </Text>
+              </View>
+              <View style={styles.tripLine}>
+                <View style={[styles.tripDot, { backgroundColor: colors.ink900 }]} />
+                <Text style={styles.tripText} numberOfLines={1}>
+                  {dropStop.name}
+                </Text>
+              </View>
+              {fare < ride.pricePerSeat && (
+                <Text style={styles.priceNote}>
+                  Poori ride ₹{ride.pricePerSeat} ki hai. Aap sirf apne hisse ka ₹{fare} doge.
+                </Text>
+              )}
+            </>
+          ) : (
+            <Text style={styles.priceNote}>Pickup aur drop point chuno, kiraya yahan dikhega.</Text>
+          )}
           <Text style={styles.priceNote}>
-            {ride.seatsLeft} of {ride.seatsTotal} seats available · fare may vary by pickup/drop
+            {ride.seatsLeft} / {ride.seatsTotal} seats khaali
           </Text>
         </View>
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, spacing.xxl) }]}>
-        <TouchableOpacity style={[styles.button, !selected && styles.buttonDisabled]} onPress={book} disabled={booking}>
+        <TouchableOpacity style={[styles.button, fare == null && styles.buttonDisabled]} onPress={book} disabled={booking}>
           {booking ? (
             <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.buttonText}>
-              {!selected ? "Pickup point chuno" : `${ride.approval === "auto" ? "Book Now" : "Request to Book"} · ₹${fare}`}
+              {!selected
+                ? "Pickup point chuno"
+                : fare == null
+                ? "Drop point chuno"
+                : `${ride.approval === "auto" ? "Book Now" : "Request to Book"} · ₹${fare}`}
             </Text>
           )}
         </TouchableOpacity>
@@ -324,6 +472,22 @@ const styles = StyleSheet.create({
   pointName: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink900 },
   pointMeta: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 1 },
   pointFare: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.accentDark },
+  dropRowActive: { borderColor: colors.ink900, backgroundColor: colors.ink100 },
+  radioDrop: { borderColor: colors.ink900 },
+  radioDotDrop: { backgroundColor: colors.ink900 },
+  dropIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.ink100,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dropIconActive: { backgroundColor: colors.ink900 },
+  dropFare: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.ink900 },
+  tripLine: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
+  tripDot: { width: 8, height: 8, borderRadius: 4 },
+  tripText: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink700 },
   directions: { fontFamily: fonts.bold, fontSize: 12, color: colors.blue, marginTop: 4 },
   pointHint: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: spacing.md },
   hr: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },

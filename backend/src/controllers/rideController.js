@@ -6,7 +6,7 @@ import { fetchRoute } from "../services/directions.js";
 import { suggestPricePerSeat } from "../services/pricing.js";
 import { refundPayment } from "../services/payments.js";
 import { isLateCancel, parseCancellation } from "../services/cancellation.js";
-import { buildPickupPoints, nearestPickupPoint, withPickupFares } from "../services/pickupPoints.js";
+import { buildPickupPoints, nearestPickupPoint, rideStops, withPickupFares } from "../services/pickupPoints.js";
 import { endLiveTrip, isLive, liveAccess, liveWindow, snapshotFor } from "../services/liveTrip.js";
 import { notifyRideCancelled } from "../services/tripNotifications.js";
 import { matchRide, sampleWaypoints } from "../services/rideMatching.js";
@@ -232,7 +232,10 @@ export const getRide = asyncHandler(async (req, res) => {
     .populate("vehicleId")
     .lean();
   if (!ride) return res.status(404).json({ message: "Ride not found" });
-  res.json(withPickupFares(ride));
+  // ?dropLat&dropLng&dropName: where the passenger searched to, offered as a stop.
+  const { dropLat, dropLng, dropName } = req.query;
+  const searchDrop = dropLat != null && dropLng != null ? { lat: Number(dropLat), lng: Number(dropLng), name: dropName } : null;
+  res.json({ ...withPickupFares(ride), stops: rideStops(ride, searchDrop) });
 });
 
 // Everything the live trip screen needs in one call. Only the driver and

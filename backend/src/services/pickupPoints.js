@@ -1,6 +1,7 @@
 import { MAX_PICKUP_OFFSET_MIN, MAX_PICKUP_POINTS } from "../models/Ride.js";
 import { haversineMeters } from "../utils/geo.js";
-import { matchRide } from "./rideMatching.js";
+import { nearestPointOnLine, point as turfPoint } from "@turf/turf";
+import { buildRouteLine, matchRide } from "./rideMatching.js";
 
 function isCoord(n, limit) {
   return typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= limit;
@@ -107,4 +108,80 @@ export function choosePickupPoint(ride, pickupPointId, pickup) {
     return (lat - pickup.lat) ** 2 + (lng - pickup.lng) ** 2;
   };
   return points.reduce((best, p) => (sq(p) < sq(best) ? p : best));
+}
+
+// Where a passenger can get on and off, and what a seat costs between each
+// pair. The passenger gets off at one of the driver's pins that comes later
+// on the route, at the end of the route, or at the place they searched for
+// (if it is on the route). Fares are proportional to the distance ridden.
+//
+// Returns {
+//   pickups: [{ key, _id, name, offsetMin, lat, lng }],
+//   drops:   [{ key, kind: "point" | "search" | "end", _id?, name, offsetMin?, lat, lng, alongKm }],
+//   fares:   { [pickupKey]: { [dropKey]: fare } }   (only pairs that work)
+// }
+// Pickup keys: point id, or "start" for rides from before pickup points.
+// Drop keys: point id, "end", or "search".
+export function rideStops(ride, searchDrop) {
+  const line = buildRouteLine(ride);
+  const along = (at) => nearestPointOnLine(line, turfPoint([at.lng, at.lat]), { units: "kilometers" }).properties.location;
+
+  const pins = (ride.pickupPoints ?? []).map((p) => ({
+    _id: String(p._id),
+    name: p.name,
+    note: p.note,
+    offsetMin: p.offsetMin ?? 0,
+    ...lngLatOf(p),
+  }));
+  const pickups = pins.length
+    ? pins.map((p) => ({ key: p._id, ...p }))
+    : [{ key: "start", _id: "", name: ride.from.name, offsetMin: 0, ...lngLatOf(ride.from) }];
+
+  const drops = pins.map((p) => ({ key: p._id, kind: "point", ...p }));
+  const end = lngLatOf(ride.to);
+  drops.push({ key: "end", kind: "end", name: ride.to.name, ...end });
+  if (
+    searchDrop &&
+    Number.isFinite(searchDrop.lat) &&
+    Number.isFinite(searchDrop.lng) &&
+    haversineMeters(searchDrop, end) > 300 && // not just the destination again
+    drops.every((d) => haversineMeters(searchDrop, d) > 150) // nor one of the pins
+  ) {
+    drops.push({
+      key: "search",
+      kind: "search",
+      name: (typeof searchDrop.name === "string" && searchDrop.name.trim().slice(0, 120)) || "Aapki manzil",
+      lat: searchDrop.lat,
+      lng: searchDrop.lng,
+    });
+  }
+  for (const d of drops) d.alongKm = Math.round(along(d) * 10) / 10;
+  drops.sort((a, b) => a.alongKm - b.alongKm);
+
+  const fares = {};
+  for (const p of pickups) {
+    fares[p.key] = {};
+    for (const d of drops) {
+      if (d.key === p.key) continue;
+      const m = matchRide(ride, p, d);
+      if (m) fares[p.key][d.key] = m.passengerFare;
+    }
+  }
+  // A searched place no pickup can reach (off the route) isn't offered.
+  const reachable = new Set(Object.values(fares).flatMap((f) => Object.keys(f)));
+  return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares };
+}
+
+// The drop a booking uses, from what the app sent: one of the ride's pins,
+// "end", or (older builds and a searched place) plain coordinates.
+// Returns { drop: { name, lat, lng }, dropPointId? } or { error }.
+export function chooseDrop(ride, dropPointId, drop) {
+  if (dropPointId === "end") return { drop: { name: ride.to.name, ...lngLatOf(ride.to) } };
+  if (dropPointId) {
+    const p = (ride.pickupPoints ?? []).find((x) => String(x._id) === String(dropPointId));
+    if (!p) return { error: "Yeh drop point is ride me nahi hai. Driver ka koi point chuno." };
+    return { drop: { name: p.name, ...lngLatOf(p) }, dropPointId: p._id };
+  }
+  if (drop?.lat == null || drop?.lng == null) return { drop: { name: ride.to.name, ...lngLatOf(ride.to) } };
+  return { drop: { name: typeof drop.name === "string" ? drop.name.slice(0, 120) : undefined, lat: drop.lat, lng: drop.lng } };
 }

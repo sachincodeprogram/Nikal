@@ -29,7 +29,7 @@ export default function SearchScreen({ navigation }: Props) {
       const { data } = await api.get("/rides/search", {
         params: { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date, tzOffset: new Date().getTimezoneOffset() },
       });
-      navigation.navigate("RideResults", { rides: data });
+      navigation.navigate("RideResults", { rides: data, dropTo: { name: to.name, lat: to.lat, lng: to.lng } });
     } catch (err: any) {
       Alert.alert("Search failed", err?.response?.data?.message ?? err.message);
     } finally {

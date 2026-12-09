@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { api } from "../api/client";
-import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, XIcon } from "../components/icons";
+import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, XIcon } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
 import UnreadBadge from "../components/UnreadBadge";
 import { useUnread } from "../context/UnreadContext";
@@ -60,6 +60,15 @@ function PickupPlan({ ride }: { ride: RideWithBookings }) {
   const byPoint = points.map((_, i) => active.filter((b) => pointIndexOf(points, b) === i));
   const fromLL = toLatLng(ride.from);
   const toLL = toLatLng(ride.to);
+
+  // Where each passenger gets off, grouped by place. Bookings from before
+  // drop points existed go to the end of the route.
+  const dropGroups = new Map<string, Booking[]>();
+  for (const b of active) {
+    const name = b.drop?.name || ride.to.name;
+    dropGroups.set(name, [...(dropGroups.get(name) ?? []), b]);
+  }
+  const drops = [...dropGroups.entries()].map(([name, bookings]) => ({ name, bookings }));
 
   // One entry per person (and per confirmed/request state), seats added up,
   // so a passenger with several bookings isn't listed again and again.
@@ -123,6 +132,27 @@ function PickupPlan({ ride }: { ride: RideWithBookings }) {
           )}
         </View>
       ))}
+
+      {drops.length > 0 && (
+        <>
+          <Text style={[styles.sectionLabel, { marginTop: 14 }]}>Drop plan</Text>
+          {drops.map((d) => (
+            <View key={d.name} style={styles.planRow}>
+              <View style={styles.planDrop}>
+                <PinIcon size={11} color={colors.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.requestName} numberOfLines={1}>
+                  {d.name}
+                </Text>
+                <Text style={styles.requestAmount} numberOfLines={2}>
+                  {who(d.bookings)} · ₹{d.bookings.reduce((n, b) => n + b.amount, 0)}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </>
+      )}
     </>
   );
 }
@@ -262,7 +292,10 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           <Text style={styles.requestName} numberOfLines={1}>
                             {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
                           </Text>
-                          <Text style={styles.requestAmount} numberOfLines={1}>₹{b.amount} · {pickupOf(b)}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>
+                            Drop: {b.drop?.name || item.to.name} · <Text style={styles.requestFare}>₹{b.amount}</Text>
+                          </Text>
                         </View>
                         <View style={styles.requestActions}>
                           <TouchableOpacity
@@ -298,7 +331,10 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           <Text style={styles.requestName} numberOfLines={1}>
                             {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
                           </Text>
-                          <Text style={styles.requestAmount} numberOfLines={1}>₹{b.amount} · {pickupOf(b)}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>
+                            Drop: {b.drop?.name || item.to.name} · <Text style={styles.requestFare}>₹{b.amount}</Text>
+                          </Text>
                         </View>
                         <View style={styles.requestActions}>
                           <TouchableOpacity
@@ -462,6 +498,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   planNumBusy: { borderColor: colors.accent, backgroundColor: colors.accent },
+  planDrop: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.ink900, alignItems: "center", justifyContent: "center" },
   planNumText: { fontFamily: fonts.extrabold, fontSize: 11, color: colors.ink500 },
   planNumTextBusy: { color: colors.white },
   navBtn: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.blueTint },
@@ -489,5 +526,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   dimmed: { color: colors.ink500 },
+  requestFare: { fontFamily: fonts.extrabold, color: colors.accentDark },
   expiredNote: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.ink500, marginTop: 10, lineHeight: 18 },
 });

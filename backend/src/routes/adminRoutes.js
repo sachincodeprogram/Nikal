@@ -21,6 +21,12 @@ import {
   verifyUser,
   verifyVehicle,
 } from "../controllers/adminController.js";
+import {
+  getPricingSettings,
+  listRidePrices,
+  updatePricingSettings,
+  updateRidePrice,
+} from "../controllers/adminPricingController.js";
 import { adminOnly, auth } from "../middleware/auth.js";
 
 const router = Router();
@@ -43,6 +49,10 @@ router.patch("/users/:id/verify-dl", verifyDrivingLicence);
 router.patch("/users/:id/reject-dl", rejectDrivingLicence);
 
 router.get("/rides", listRides);
+router.get("/pricing", getPricingSettings);
+router.patch("/pricing", updatePricingSettings);
+router.get("/pricing/rides", listRidePrices);
+router.patch("/rides/:id/price", updateRidePrice);
 router.get("/bookings", listBookings);
 
 router.get("/reports", listReports);

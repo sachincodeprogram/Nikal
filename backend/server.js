@@ -20,6 +20,7 @@ import { notFound, errorHandler } from "./src/middleware/errorHandler.js";
 import { initSockets } from "./src/sockets/index.js";
 import { startRideExpiry } from "./src/services/rideExpiry.js";
 import Message from "./src/models/Message.js";
+import { loadPricing } from "./src/services/pricing.js";
 
 const app = express();
 
@@ -54,6 +55,8 @@ const port = process.env.PORT ? Number(process.env.PORT) : 4000;
 
 const start = async () => {
   await connectDB();
+  // Admin-set prices, before the first request is served.
+  await loadPricing().catch((err) => console.error("[pricing] load failed, using defaults:", err.message));
   // Messages sent before read tracking existed count as read, so old chats
   // don't all light up with a red dot. New messages always carry readAt.
   Message.updateMany({ readAt: { $exists: false } }, { $set: { readAt: new Date() } }).catch((err) =>

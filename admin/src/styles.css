@@ -1257,3 +1257,78 @@ textarea {
   color: var(--accent-dark);
   text-decoration: underline;
 }
+
+/* ---------- Pricing ---------- */
+
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.pricing-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pricing-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.pricing-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pricing-input input {
+  width: 120px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: var(--surface);
+  color: var(--ink-900);
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+}
+.pricing-input input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.pricing-sub {
+  font-size: 13px;
+  margin: 4px 0 8px;
+  color: var(--ink-500);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pricing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.pricing-actions > .muted {
+  flex: 1;
+  min-width: 220px;
+}
+.price-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 12px 0;
+  font-size: 13.5px;
+}
+.price-facts > span:nth-child(odd) {
+  color: var(--ink-500);
+}
+.price-quick {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}

@@ -3,7 +3,7 @@ import Ride, { WAIT_MIN_CHOICES } from "../models/Ride.js";
 import { hasVerifiedDrivingLicence } from "../models/User.js";
 import Vehicle from "../models/Vehicle.js";
 import { fetchRoute } from "../services/directions.js";
-import { suggestPricePerSeat } from "../services/pricing.js";
+import { maxPriceFor, suggestPricePerSeat } from "../services/pricing.js";
 import { refundPayment } from "../services/payments.js";
 import { isLateCancel, parseCancellation } from "../services/cancellation.js";
 import { buildPickupPoints, nearestPickupPoint, rideStops, withPickupFares } from "../services/pickupPoints.js";
@@ -104,7 +104,19 @@ export const createRide = asyncHandler(async (req, res) => {
     });
   }
 
+  const price = Number(pricePerSeat);
+  if (!Number.isInteger(price) || price < 1) {
+    return res.status(400).json({ message: "Price per seat ek poora number (₹1 ya zyada) hona chahiye" });
+  }
+
   const route = await resolveRoute(from, to);
+  const distanceKm = Math.round((route.distanceMeters / 1000) * 10) / 10;
+  const cap = maxPriceFor(distanceKm);
+  if (cap != null && price > cap) {
+    return res.status(400).json({
+      message: `Is route (${distanceKm} km) ke liye zyada se zyada ₹${cap} per seat rakh sakte ho. Price kam karo.`,
+    });
+  }
   const waypoints = sampleWaypoints(route.points, 2).map(([lat, lng]) => ({
     loc: { type: "Point", coordinates: [lng, lat] },
   }));
@@ -120,13 +132,14 @@ export const createRide = asyncHandler(async (req, res) => {
     from: geoFrom,
     to: geoTo,
     routePolyline: route.polyline,
+    distanceKm,
     waypoints,
     pickupPoints: pickups.points,
     waitMin: waitMin == null ? undefined : Number(waitMin),
     departureAt: departure,
     seatsTotal,
     seatsLeft: seatsTotal,
-    pricePerSeat,
+    pricePerSeat: price,
     approval: approval || "auto",
     prefs,
   });

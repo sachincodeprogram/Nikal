@@ -49,6 +49,7 @@ const rideSchema = new Schema(
     from: { type: placeSchema, required: true },
     to: { type: placeSchema, required: true },
     routePolyline: { type: String },
+    distanceKm: { type: Number }, // route length when published
     waypoints: [waypointSchema],
     pickupPoints: [pickupPointSchema],
     // How long the driver waits at a pickup point. Shown to passengers up
@@ -58,6 +59,17 @@ const rideSchema = new Schema(
     seatsTotal: { type: Number, required: true },
     seatsLeft: { type: Number, required: true },
     pricePerSeat: { type: Number, required: true },
+    // Price changes made by the Nikal team (admin panel), newest last.
+    priceEdits: [
+      {
+        _id: false,
+        from: Number,
+        to: Number,
+        note: String,
+        by: { type: Schema.Types.ObjectId, ref: "User" },
+        at: { type: Date, default: Date.now },
+      },
+    ],
     approval: { type: String, enum: ["auto", "manual"], default: "auto" },
     prefs: {
       smoking: { type: Boolean, default: false },

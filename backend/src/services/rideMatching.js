@@ -1,6 +1,5 @@
 import { distance, length, lineString, nearestPointOnLine, point, pointToLineDistance } from "@turf/turf";
-
-const MIN_FARE = 50;
+import { getPricing } from "./pricing.js";
 
 // Walks a decoded polyline ([lat, lng] pairs) and keeps a point roughly every
 // `stepKm`, always including the first and last point. Used to shrink a
@@ -39,6 +38,13 @@ export function buildRouteLine(ride) {
   return lineString(coords);
 }
 
+// Length of a ride's route in km: stored since rides record it, measured
+// along the waypoints for older ones.
+export function routeKm(ride) {
+  if (ride.distanceKm) return ride.distanceKm;
+  return Math.round(length(buildRouteLine(ride), { units: "kilometers" }) * 10) / 10;
+}
+
 // Decides whether a ride matches a passenger's requested pickup/drop, and if
 // so, what segment of the route they'd ride and what it should cost.
 //
@@ -65,7 +71,11 @@ export function matchRide(ride, pickup, drop, { pickupRadiusKm = 10, corridorKm 
   const totalKm = length(line, { units: "kilometers" });
   const segmentKm = dropSnap.properties.location - pickupSnap.properties.location;
   const fareRatio = totalKm > 0 ? segmentKm / totalKm : 1;
-  const passengerFare = Math.max(MIN_FARE, Math.round(ride.pricePerSeat * fareRatio));
+  // Never below the minimum fare, never above the full ride's price.
+  const passengerFare = Math.min(
+    ride.pricePerSeat,
+    Math.max(getPricing().minFare, Math.round(ride.pricePerSeat * fareRatio))
+  );
 
   return { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare };
 }

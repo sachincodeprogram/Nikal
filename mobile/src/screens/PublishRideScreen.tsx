@@ -23,7 +23,15 @@ import { formatDistance, pickupOffRouteBy, routeLine } from "../utils/geo";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PublishRide">;
 
-type PriceSuggestion = { distanceKm: number; recommended: number; min: number; max: number; polyline?: string | null };
+// cap: the most a driver may ask on this route (set by Nikal), or null.
+type PriceSuggestion = {
+  distanceKm: number;
+  recommended: number;
+  min: number;
+  max: number;
+  cap?: number | null;
+  polyline?: string | null;
+};
 
 const MAX_PICKUP_POINTS = 5;
 const WAIT_CHOICES = [2, 3, 5, 10];
@@ -114,6 +122,7 @@ export default function PublishRideScreen({ navigation }: Props) {
         if (cancelled) return;
         setPriceSuggestion(data);
         if (!priceTouched) setPricePerSeat(data.recommended);
+        else if (data.cap) setPricePerSeat((p) => Math.min(p, data.cap));
       })
       .catch(() => {
         if (!cancelled) setPriceSuggestion(null);
@@ -489,7 +498,8 @@ export default function PublishRideScreen({ navigation }: Props) {
             style={[styles.priceStepperBtn, styles.priceStepperBtnAccent]}
             onPress={() => {
               setPriceTouched(true);
-              setPricePerSeat((p) => p + PRICE_STEP);
+              const cap = priceSuggestion?.cap;
+              setPricePerSeat((p) => (cap ? Math.min(cap, p + PRICE_STEP) : p + PRICE_STEP));
             }}
           >
             <Text style={[styles.priceStepperBtnText, { color: colors.accentDark }]}>+</Text>
@@ -510,7 +520,10 @@ export default function PublishRideScreen({ navigation }: Props) {
               {state === "low" && "Ye price kaafi kam hai — chaho to badha sakte ho."}
               {state === "high" && "Ye price zyada hai — passengers doosri ride se compare kar sakte hain."}
             </Text>
-            <Text style={styles.priceDistance}>Route distance: ~{priceSuggestion.distanceKm} km</Text>
+            <Text style={styles.priceDistance}>
+              Route distance: ~{priceSuggestion.distanceKm} km
+              {priceSuggestion.cap ? ` · Zyada se zyada ₹${priceSuggestion.cap}` : ""}
+            </Text>
           </>
         )}
 

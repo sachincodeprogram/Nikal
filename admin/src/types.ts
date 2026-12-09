@@ -151,3 +151,52 @@ export interface Stats {
   serviceFees: number;
   signupsByDay: { day: string; count: number }[];
 }
+
+/* ---------- Pricing ---------- */
+
+export interface PricingSettings {
+  ratePerKm: number;
+  rangePct: number;
+  minFare: number;
+  maxRatePerKm: number;
+}
+
+export interface PriceSuggestion {
+  distanceKm: number;
+  recommended: number;
+  min: number;
+  max: number;
+  cap: number | null;
+}
+
+export type PriceState = "good" | "high" | "low" | "over_cap";
+
+export interface PriceVerdict extends PriceSuggestion {
+  perKm: number | null;
+  state: PriceState;
+}
+
+export interface PricingInfo {
+  settings: PricingSettings;
+  defaults: PricingSettings;
+  limits: Record<keyof PricingSettings, [number, number, boolean]>;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  examples: PriceSuggestion[];
+  summary: { openRides: number; avgPerKm: number | null; good: number; high: number; low: number; overCap: number };
+}
+
+export interface RidePrice {
+  _id: string;
+  from: Place;
+  to: Place;
+  departureAt: string;
+  status: string;
+  pricePerSeat: number;
+  seatsTotal: number;
+  seatsLeft: number;
+  distanceKm: number;
+  driverId: Person | null;
+  priceEdits?: { from: number; to: number; note?: string; at: string }[];
+  verdict: PriceVerdict;
+}

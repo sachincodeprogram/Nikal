@@ -2,10 +2,10 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import Booking from "../models/Booking.js";
 import Message from "../models/Message.js";
-import Ride from "../models/Ride.js";
+import { attachLiveTrip, isDriverDriving, registerLiveTripHandlers } from "../services/liveTrip.js";
 
 async function isBookingParticipant(bookingId, userId) {
-  const booking = await Booking.findById(bookingId).select("passengerId driverId");
+  const booking = await Booking.findById(bookingId).select("passengerId driverId rideId");
   if (!booking) return null;
   const isParticipant = [booking.passengerId, booking.driverId].some((id) => id.toString() === userId);
   return isParticipant ? booking : null;
@@ -42,32 +42,23 @@ export const initSockets = (httpServer) => {
         booking.passengerId.toString() === socket.userId ? booking.driverId : booking.passengerId;
       const message = await Message.create({ bookingId, from: socket.userId, to, text });
       io.to(`booking:${bookingId}`).emit("message:new", message);
+
+      // A passenger messaging a driver who is driving right now gets told so,
+      // and pointed at the live map instead of waiting for a reply.
+      const fromPassenger = booking.passengerId.toString() === socket.userId;
+      if (fromPassenger && isDriverDriving(booking.rideId)) {
+        socket.emit("chat:notice", {
+          bookingId,
+          text: "Driver abhi gaadi chala rahe hain, isliye reply nahi kar payenge. Live trip me unki location dekho.",
+        });
+      }
     });
 
-    // Live location: one room per ride, restricted to the driver and its
-    // confirmed passengers. Only the driver may publish, and only while the
-    // ride is actually under way.
-    socket.on("ride:join", async (rideId) => {
-      const ride = await Ride.findById(rideId).select("driverId");
-      if (!ride) return;
-
-      const isDriver = ride.driverId.toString() === socket.userId;
-      const isConfirmedPassenger =
-        !isDriver &&
-        (await Booking.exists({ rideId, passengerId: socket.userId, status: "confirmed" }));
-
-      if (isDriver || isConfirmedPassenger) socket.join(`ride:${rideId}`);
-    });
-
-    socket.on("location:update", async ({ rideId, lat, lng }) => {
-      if (typeof lat !== "number" || typeof lng !== "number") return;
-
-      const ride = await Ride.findById(rideId).select("driverId status");
-      if (!ride || ride.driverId.toString() !== socket.userId || ride.status !== "started") return;
-
-      socket.to(`ride:${rideId}`).emit("location:update", { rideId, lat, lng, at: Date.now() });
-    });
+    // Live trip: driver and confirmed passengers see each other around
+    // departure time. Rules live in services/liveTrip.js.
+    registerLiveTripHandlers(socket);
   });
 
+  attachLiveTrip(io);
   return io;
 };

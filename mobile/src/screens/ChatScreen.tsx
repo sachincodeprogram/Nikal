@@ -28,6 +28,8 @@ export default function ChatScreen({ route }: Props) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
+  // Shown when the other side is driving and won't be able to reply.
+  const [notice, setNotice] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
   const listRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
@@ -51,6 +53,9 @@ export default function ChatScreen({ route }: Props) {
         if (message.bookingId === bookingId) {
           setMessages((prev) => [...prev, message]);
         }
+      });
+      socket.on("chat:notice", (n: { bookingId: string; text: string }) => {
+        if (n.bookingId === bookingId) setNotice(n.text);
       });
     });
 
@@ -99,6 +104,12 @@ export default function ChatScreen({ route }: Props) {
         }}
       />
 
+      {notice && (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      )}
+
       <View style={[styles.inputRow, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
         <TextInput
           style={styles.input}
@@ -116,6 +127,14 @@ export default function ChatScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
+  notice: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.amberTint,
+  },
+  noticeText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.amberDark },
   screen: { flex: 1, backgroundColor: colors.bg },
   list: { flex: 1 },
   listContent: { padding: spacing.lg, gap: spacing.sm },

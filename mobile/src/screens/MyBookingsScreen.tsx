@@ -3,7 +3,8 @@ import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
-import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, StarIcon, XIcon } from "../components/icons";
+import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
+import { formatTime, liveTripAvailable, liveTripOpen, openDirections, pickupTime } from "../utils/geo";
 import UserActionsSheet from "../components/UserActionsSheet";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
@@ -65,6 +66,36 @@ export default function MyBookingsScreen({ navigation }: Props) {
                 {ride?.departureAt && new Date(ride.departureAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
                 {driver?.name ? ` · ${driver.name}` : ""}
               </Text>
+
+              {item.pickup?.loc?.coordinates && ["pending", "confirmed"].includes(item.status) && (
+                <View style={styles.pickupBox}>
+                  <PinIcon size={15} color={colors.accentDark} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.pickupLabel}>
+                      Pickup
+                      {(() => {
+                        const pt = ride?.pickupPoints?.find((p) => p._id === item.pickupPointId);
+                        return pt && ride?.departureAt ? ` · ${formatTime(pickupTime(ride.departureAt, pt.offsetMin))}` : "";
+                      })()}
+                    </Text>
+                    <Text style={styles.pickupName} numberOfLines={2}>
+                      {item.pickup.name}
+                    </Text>
+                  </View>
+                  <TouchableOpacity style={styles.directionsBtn} onPress={() => openDirections(item.pickup!)}>
+                    <Text style={styles.directionsText}>Directions</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {item.status === "confirmed" && ride?._id && liveTripAvailable(ride.departureAt, ride.status) && (
+                <TouchableOpacity style={styles.liveBtn} onPress={() => navigation.navigate("LiveTrip", { rideId: ride._id })}>
+                  {liveTripOpen(ride.departureAt) && <View style={styles.liveDot} />}
+                  <Text style={styles.liveText}>
+                    {liveTripOpen(ride.departureAt) ? "Live: driver kahan hai, dekho" : "Live trip (departure se 30 min pehle shuru)"}
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               <View style={styles.hr} />
               <View style={styles.footerRow}>
@@ -134,4 +165,29 @@ const styles = StyleSheet.create({
   rateText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
   footerActions: { flexDirection: "row", gap: spacing.md, marginLeft: "auto" },
   iconBtn: { padding: 2 },
+  pickupBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    marginTop: spacing.md,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.accentTint,
+  },
+  pickupLabel: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.accentDark, textTransform: "uppercase", letterSpacing: 0.3 },
+  pickupName: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink900, marginTop: 1 },
+  directionsBtn: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.surface },
+  directionsText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.blue },
+  liveBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.ink900,
+  },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#3DDC97" },
+  liveText: { fontFamily: fonts.bold, fontSize: 13, color: colors.white },
 });

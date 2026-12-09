@@ -4,6 +4,7 @@ import {
   createRide,
   getMyRides,
   getPriceSuggestion,
+  getLiveTrip,
   getRide,
   searchRides,
   updateRideStatus,
@@ -15,6 +16,7 @@ router.post("/", auth, createRide);
 router.get("/search", optionalAuth, searchRides);
 router.get("/price-suggestion", getPriceSuggestion);
 router.get("/mine", auth, getMyRides);
+router.get("/:id/live", auth, getLiveTrip);
 router.get("/:id", getRide);
 router.patch("/:id/status", auth, updateRideStatus);
 

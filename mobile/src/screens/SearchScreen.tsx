@@ -1,26 +1,22 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import React, { useMemo, useState } from "react";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
 import { CalendarIcon, PinIcon, SearchIcon } from "../components/icons";
 import LocationAutocomplete, { Place } from "../components/LocationAutocomplete";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
+import { dateChoices, todayKey } from "../utils/dates";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
+
+const SEARCH_DAYS = 30;
 
 export default function SearchScreen({ navigation }: Props) {
   const [from, setFrom] = useState<Place | null>(null);
   const [to, setTo] = useState<Place | null>(null);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayKey);
+  const choices = useMemo(() => dateChoices(SEARCH_DAYS), []);
   const [loading, setLoading] = useState(false);
 
   async function search() {
@@ -31,7 +27,7 @@ export default function SearchScreen({ navigation }: Props) {
     setLoading(true);
     try {
       const { data } = await api.get("/rides/search", {
-        params: { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date },
+        params: { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date, tzOffset: new Date().getTimezoneOffset() },
       });
       navigation.navigate("RideResults", { rides: data });
     } catch (err: any) {
@@ -70,18 +66,29 @@ export default function SearchScreen({ navigation }: Props) {
       </View>
 
       <View style={styles.dateCard}>
-        <View style={[styles.pinBadge, { backgroundColor: colors.amberTint }]}>
-          <CalendarIcon size={15} color={colors.amberDark} />
+        <View style={styles.dateHeader}>
+          <View style={[styles.pinBadge, { backgroundColor: colors.amberTint }]}>
+            <CalendarIcon size={15} color={colors.amberDark} />
+          </View>
+          <Text style={[styles.fieldLabel, { marginBottom: 0 }]}>Kab jaana hai?</Text>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.fieldLabel}>Date</Text>
-          <TextInput
-            style={styles.dateInput}
-            value={date}
-            onChangeText={setDate}
-            placeholderTextColor={colors.ink300}
-          />
-        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
+          {choices.map(({ key, label, sub }) => {
+            const active = key === date;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.dateChip, active && styles.dateChipActive]}
+                onPress={() => setDate(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.dateChipText, active && styles.dateChipTextActive]}>{label}</Text>
+                <Text style={[styles.dateChipSub, active && styles.dateChipTextActive]}>{sub}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       <TouchableOpacity style={styles.button} onPress={search} disabled={loading}>
@@ -131,16 +138,28 @@ const styles = StyleSheet.create({
   divider: { height: 1, backgroundColor: colors.border, marginLeft: 42 },
   dateCard: {
     marginTop: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.lg,
-    padding: spacing.lg,
+    paddingVertical: spacing.lg,
   },
-  dateInput: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink900, padding: 0 },
+  dateHeader: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.md },
+  dateRow: { gap: spacing.sm, paddingHorizontal: spacing.lg },
+  dateChip: {
+    alignItems: "center",
+    minWidth: 76,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  dateChipActive: { backgroundColor: colors.amber, borderColor: colors.amber },
+  dateChipText: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink900 },
+  dateChipSub: { fontFamily: fonts.semibold, fontSize: 11, color: colors.ink500, marginTop: 1 },
+  dateChipTextActive: { color: colors.white },
   button: {
     marginTop: spacing.xxl,
     flexDirection: "row",

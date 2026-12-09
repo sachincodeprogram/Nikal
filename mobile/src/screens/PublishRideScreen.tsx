@@ -11,35 +11,34 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api/client";
-import { BikeIcon, CalendarIcon, CarIcon, ClockIcon, MegaphoneIcon, PinIcon } from "../components/icons";
+import { BikeIcon, CalendarIcon, CarIcon, ClockIcon, MegaphoneIcon, PinIcon, PlusCircleIcon, XIcon } from "../components/icons";
 import LocationAutocomplete, { Place } from "../components/LocationAutocomplete";
+import PickupPointPicker, { DraftPickupPoint } from "../components/PickupPointPicker";
+import RideMap from "../components/RideMap";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Vehicle } from "../types";
+import { dateChoices, departureFor } from "../utils/dates";
+import { formatDistance, pickupOffRouteBy, routeLine } from "../utils/geo";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PublishRide">;
 
-type PriceSuggestion = { distanceKm: number; recommended: number; min: number; max: number };
+type PriceSuggestion = { distanceKm: number; recommended: number; min: number; max: number; polyline?: string | null };
 
-const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MAX_PICKUP_POINTS = 5;
+const WAIT_CHOICES = [2, 3, 5, 10];
+const MIN_LEAD_MIN = 10; // same as the server: departure at least this far ahead
+
+function clockAt(hour: number, minute: number, offsetMin: number) {
+  const total = (hour * 60 + minute + offsetMin) % (24 * 60);
+  const d = new Date();
+  d.setHours(Math.floor(total / 60), total % 60, 0, 0);
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 const DATE_CHOICE_COUNT = 21;
 const PRICE_STEP = 10;
 const MIN_PRICE = 20;
-
-function toDateKey(d: Date) {
-  return d.toISOString().slice(0, 10);
-}
-
-function dateChoices() {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Array.from({ length: DATE_CHOICE_COUNT }, (_, i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + i);
-    const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : `${DAY_LABELS[d.getDay()]} ${d.getDate()}`;
-    return { key: toDateKey(d), label };
-  });
-}
 
 export default function PublishRideScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
@@ -57,6 +56,41 @@ export default function PublishRideScreen({ navigation }: Props) {
   const [priceTouched, setPriceTouched] = useState(false);
   const [autoConfirm, setAutoConfirm] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [pickupPoints, setPickupPoints] = useState<DraftPickupPoint[]>([]);
+  const [waitMin, setWaitMin] = useState(3);
+  // null: picker closed; -1: adding a new point; otherwise the index being edited.
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+
+  const fromLatLng = from ? { latitude: from.lat, longitude: from.lng } : undefined;
+  const toLatLng = to ? { latitude: to.lat, longitude: to.lng } : undefined;
+  const route = fromLatLng && toLatLng ? routeLine(priceSuggestion?.polyline, fromLatLng, toLatLng) : undefined;
+
+  function savePickupPoint(point: DraftPickupPoint) {
+    setPickupPoints((prev) => {
+      const next = editingIndex !== null && editingIndex >= 0 ? prev.map((p, i) => (i === editingIndex ? point : p)) : [...prev, point];
+      return next.sort((a, b) => a.offsetMin - b.offsetMin);
+    });
+    setEditingIndex(null);
+  }
+
+  function addStartAsPickup() {
+    if (!from) return;
+    setPickupPoints((prev) =>
+      [{ name: from.name, lat: from.lat, lng: from.lng, offsetMin: 0 }, ...prev].sort((a, b) => a.offsetMin - b.offsetMin)
+    );
+  }
+
+  const startIsPickup = !!from && pickupPoints.some((p) => p.lat === from.lat && p.lng === from.lng);
+
+  // Check points against the real road route only, once it has loaded.
+  const routeForCheck = priceSuggestion?.polyline ? route : undefined;
+  const offRoute = pickupPoints.map((p) => pickupOffRouteBy({ latitude: p.lat, longitude: p.lng }, routeForCheck));
+  const offRouteCount = offRoute.filter((d) => d !== null).length;
+
+  // Selected dates whose departure would already be in the past (or too soon).
+  const tooSoonDates = selectedDates.filter(
+    (k) => departureFor(k, hour, minute).getTime() < Date.now() + MIN_LEAD_MIN * 60_000
+  );
 
   useEffect(() => {
     api.get("/vehicles").then(({ data }) => {
@@ -113,8 +147,26 @@ export default function PublishRideScreen({ navigation }: Props) {
       Alert.alert("From/To address chunna zaroori hai");
       return;
     }
+    if (pickupPoints.length === 0) {
+      Alert.alert(
+        "Pickup point zaroori hai",
+        "Map par kam se kam ek jagah lagao jahan passengers aapka intezaar karenge. Isse raste me call nahi aayenge."
+      );
+      return;
+    }
+    if (offRouteCount > 0) {
+      Alert.alert("Pickup point route se door hai", "Laal nishaan wale pickup point ko route ke paas le jao ya hata do.");
+      return;
+    }
     if (selectedDates.length === 0) {
       Alert.alert("Kam se kam ek date chuno");
+      return;
+    }
+    if (tooSoonDates.length > 0) {
+      Alert.alert(
+        "Yeh time nikal chuka hai",
+        `Aaj ke liye departure kam se kam ${MIN_LEAD_MIN} minute baad ka chuno, ya aaj ki date hata do.`
+      );
       return;
     }
     if (!pricePerSeat) {
@@ -131,10 +183,12 @@ export default function PublishRideScreen({ navigation }: Props) {
           vehicleId,
           from,
           to,
-          departureAt: new Date(`${dateKey}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`).toISOString(),
+          departureAt: departureFor(dateKey, hour, minute).toISOString(),
           seatsTotal,
           pricePerSeat,
           approval: autoConfirm ? "auto" : "manual",
+          pickupPoints,
+          waitMin,
         });
         successCount += 1;
       } catch (err: any) {
@@ -232,6 +286,127 @@ export default function PublishRideScreen({ navigation }: Props) {
       </View>
 
       <View style={styles.labelRow}>
+        <Text style={styles.label}>Pickup points</Text>
+        <Text style={styles.labelHint}>
+          {pickupPoints.length}/{MAX_PICKUP_POINTS}
+        </Text>
+      </View>
+      <Text style={styles.helperText}>
+        Passengers inhi jagah par aapka intezaar karenge, isliye raste me call karne ki zaroorat nahi padegi. Kam se kam 1 zaroori hai.
+      </Text>
+
+      {!from || !to ? (
+        <View style={styles.pickupEmpty}>
+          <Text style={styles.pickupEmptyText}>Pehle From aur To chuno, phir map par pickup points lagao.</Text>
+        </View>
+      ) : (
+        <View style={styles.pickupCard}>
+          <RideMap
+            preview
+            style={styles.pickupMap}
+            from={fromLatLng}
+            to={toLatLng}
+            route={route}
+            points={pickupPoints.map((p, i) => ({
+              key: String(i),
+              coordinate: { latitude: p.lat, longitude: p.lng },
+              label: String(i + 1),
+              title: p.name,
+              description: clockAt(hour, minute, p.offsetMin),
+            }))}
+            onSelect={(key) => setEditingIndex(Number(key))}
+          />
+
+          {pickupPoints.map((p, i) => (
+            <View key={`${p.lat},${p.lng},${i}`} style={styles.pickupRow}>
+              <View style={[styles.pickupNum, offRoute[i] !== null && { backgroundColor: colors.danger }]}>
+                <Text style={styles.pickupNumText}>{i + 1}</Text>
+              </View>
+              <TouchableOpacity style={{ flex: 1 }} onPress={() => setEditingIndex(i)}>
+                <Text style={styles.pickupName} numberOfLines={1}>
+                  {p.name}
+                </Text>
+                {offRoute[i] !== null ? (
+                  <Text style={[styles.pickupMeta, { color: colors.danger }]} numberOfLines={1}>
+                    Route se {formatDistance(offRoute[i]!)} door. Tap karke badlo
+                  </Text>
+                ) : (
+                  <Text style={styles.pickupMeta} numberOfLines={1}>
+                    {clockAt(hour, minute, p.offsetMin)}
+                    {p.note ? ` · ${p.note}` : ""}
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                hitSlop={8}
+                style={styles.pickupRemove}
+                onPress={() => setPickupPoints((prev) => prev.filter((_, j) => j !== i))}
+              >
+                <XIcon size={11} color={colors.ink500} />
+              </TouchableOpacity>
+            </View>
+          ))}
+
+          {pickupPoints.length < MAX_PICKUP_POINTS && (
+            <View style={styles.pickupActions}>
+              <TouchableOpacity style={styles.pickupAddBtn} onPress={() => setEditingIndex(-1)}>
+                <PlusCircleIcon size={16} color={colors.accentDark} />
+                <Text style={styles.pickupAddText}>Map par pickup point lagao</Text>
+              </TouchableOpacity>
+              {!startIsPickup && (
+                <TouchableOpacity style={styles.pickupQuickBtn} onPress={addStartAsPickup}>
+                  <Text style={styles.pickupQuickText} numberOfLines={1}>
+                    + Start location ({from.name})
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+        </View>
+      )}
+
+      {fromLatLng && (
+        <PickupPointPicker
+          visible={editingIndex !== null}
+          initial={editingIndex !== null && editingIndex >= 0 ? pickupPoints[editingIndex] : null}
+          start={
+            pickupPoints.length
+              ? { latitude: pickupPoints[pickupPoints.length - 1].lat, longitude: pickupPoints[pickupPoints.length - 1].lng }
+              : fromLatLng
+          }
+          route={route}
+          routeForCheck={routeForCheck}
+          otherPoints={pickupPoints
+            .filter((_, i) => i !== editingIndex)
+            .map((p) => ({ latitude: p.lat, longitude: p.lng }))}
+          departureHour={hour}
+          departureMinute={minute}
+          defaultOffsetMin={pickupPoints.length ? pickupPoints[pickupPoints.length - 1].offsetMin + 10 : 0}
+          onSave={savePickupPoint}
+          onClose={() => setEditingIndex(null)}
+        />
+      )}
+
+      {pickupPoints.length > 0 && (
+        <>
+          <Text style={[styles.label, { marginTop: spacing.xl }]}>Har pickup par kitni der rukoge?</Text>
+          <View style={styles.waitRow}>
+            {WAIT_CHOICES.map((m) => {
+              const active = waitMin === m;
+              return (
+                <TouchableOpacity key={m} style={[styles.waitChip, active && styles.waitChipActive]} onPress={() => setWaitMin(m)}>
+                  <Text style={[styles.waitChipText, active && styles.waitChipTextActive]}>{m} min</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Text style={styles.helperText}>
+            Passengers ko pehle se dikhega, isliye koi "ruk jao" bolne ke liye call nahi karega.
+          </Text>
+        </>
+      )}
+
+      <View style={styles.labelRow}>
         <Text style={styles.label}>Date(s)</Text>
         {selectedDates.length > 0 && (
           <Text style={styles.labelHint}>{selectedDates.length} din select kiye</Text>
@@ -239,7 +414,7 @@ export default function PublishRideScreen({ navigation }: Props) {
       </View>
       <Text style={styles.helperText}>Ek se zyada date chuno agar roz yehi ride chalate ho</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
-        {dateChoices().map(({ key, label }) => {
+        {dateChoices(DATE_CHOICE_COUNT).map(({ key, label }) => {
           const active = selectedDates.includes(key);
           return (
             <TouchableOpacity
@@ -254,7 +429,7 @@ export default function PublishRideScreen({ navigation }: Props) {
         })}
       </ScrollView>
 
-      <Text style={[styles.label, { marginTop: spacing.xxl }]}>Pickup time</Text>
+      <Text style={[styles.label, { marginTop: spacing.xxl }]}>Departure time (nikalne ka time)</Text>
       <View style={styles.timeRow}>
         <ClockIcon size={16} color={colors.ink500} />
         <View style={styles.timeStepper}>
@@ -277,6 +452,11 @@ export default function PublishRideScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
       </View>
+      {tooSoonDates.length > 0 && (
+        <Text style={styles.timeWarn}>
+          Aaj ke liye {String(hour).padStart(2, "0")}:{String(minute).padStart(2, "0")} nikal chuka hai. Aage ka time chuno ya aaj ki date hata do.
+        </Text>
+      )}
 
       <Text style={[styles.label, { marginTop: spacing.xxl }]}>Seats</Text>
       <View style={styles.stepperRow}>
@@ -417,7 +597,71 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, paddingVertical: spacing.md },
   pinBadge: { width: 30, height: 30, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   divider: { height: 1, backgroundColor: colors.border, marginLeft: 44 },
+  pickupEmpty: {
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: colors.ink200,
+    borderRadius: radii.xl,
+    padding: spacing.lg,
+  },
+  pickupEmptyText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink500, textAlign: "center" },
+  pickupCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.xxl,
+    padding: spacing.sm,
+  },
+  pickupMap: { height: 200, borderRadius: radii.xl, marginBottom: spacing.xs },
+  pickupRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  pickupNum: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pickupNumText: { fontFamily: fonts.extrabold, fontSize: 12, color: colors.white },
+  pickupName: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink900 },
+  pickupMeta: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 1 },
+  pickupRemove: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.ink100, alignItems: "center", justifyContent: "center" },
+  pickupActions: { padding: spacing.sm, gap: spacing.sm },
+  pickupAddBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.accentTint,
+  },
+  pickupAddText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.accentDark },
+  pickupQuickBtn: { paddingVertical: 8, alignItems: "center" },
+  pickupQuickText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accent },
   dateRow: { gap: spacing.sm, paddingVertical: 2 },
+  waitRow: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.sm },
+  waitChip: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  waitChipActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  waitChipText: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink700 },
+  waitChipTextActive: { color: colors.white },
+  timeWarn: { fontFamily: fonts.semibold, fontSize: 12, color: colors.danger, marginTop: spacing.sm },
   dateChip: {
     flexDirection: "row",
     alignItems: "center",

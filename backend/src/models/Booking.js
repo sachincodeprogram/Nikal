@@ -20,6 +20,8 @@ const bookingSchema = new Schema(
     driverId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     seats: { type: Number, required: true, default: 1 },
     pickup: stopSchema,
+    // The ride's pickup point the passenger chose (Ride.pickupPoints[]._id).
+    pickupPointId: { type: Schema.Types.ObjectId },
     drop: stopSchema,
     amount: { type: Number, required: true },
     serviceFee: { type: Number, default: 0 },

@@ -14,11 +14,95 @@ import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, XIcon } from "../components/i
 import UserActionsSheet from "../components/UserActionsSheet";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
-import { Booking, Ride, User } from "../types";
+import { Booking, PickupPoint, Ride, User } from "../types";
+import RideMap from "../components/RideMap";
+import {
+  formatTime,
+  liveTripAvailable,
+  liveTripOpen,
+  openDirections,
+  pickupTime,
+  ridePickupPoints,
+  routeLine,
+  toLatLng,
+} from "../utils/geo";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DriverRides">;
 
 type RideWithBookings = Ride & { bookings: Booking[] };
+
+const OPEN_RIDE = ["active", "full", "started"];
+
+// Index of the pickup point a booking boards at. Bookings made before pickup
+// points existed have no pickupPointId and board at the start (point 0).
+function pointIndexOf(points: PickupPoint[], booking: Booking) {
+  const i = points.findIndex((p) => p._id && p._id === booking.pickupPointId);
+  return i >= 0 ? i : 0;
+}
+
+function PickupPlan({ ride }: { ride: RideWithBookings }) {
+  const [showMap, setShowMap] = useState(false);
+  const points = ridePickupPoints(ride);
+  const active = (ride.bookings ?? []).filter((b) => b.status === "confirmed" || b.status === "pending");
+  const byPoint = points.map((_, i) => active.filter((b) => pointIndexOf(points, b) === i));
+  const fromLL = toLatLng(ride.from);
+  const toLL = toLatLng(ride.to);
+
+  const who = (list: Booking[]) =>
+    list
+      .map((b) => `${(b.passengerId as User)?.name ?? "Passenger"} (${b.seats})${b.status === "pending" ? " · request" : ""}`)
+      .join(", ");
+
+  return (
+    <>
+      <View style={styles.hr} />
+      <View style={styles.rowBetween}>
+        <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Pickup plan</Text>
+        <TouchableOpacity onPress={() => setShowMap((v) => !v)} hitSlop={8}>
+          <Text style={styles.linkText}>{showMap ? "Map band karo" : "Map par dekho"}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {showMap && (
+        <RideMap
+          preview
+          style={styles.map}
+          from={fromLL}
+          to={toLL}
+          route={routeLine(ride.routePolyline, fromLL, toLL)}
+          points={points.map((p, i) => ({
+            key: String(i),
+            coordinate: toLatLng(p),
+            label: byPoint[i].length ? `${i + 1} (${byPoint[i].reduce((n, b) => n + b.seats, 0)})` : String(i + 1),
+            title: `${p.name} · ${formatTime(pickupTime(ride.departureAt, p.offsetMin))}`,
+            description: byPoint[i].length ? who(byPoint[i]) : "Abhi koi passenger nahi",
+          }))}
+        />
+      )}
+
+      {points.map((p, i) => (
+        <View key={p._id || i} style={styles.planRow}>
+          <View style={[styles.planNum, byPoint[i].length > 0 && styles.planNumBusy]}>
+            <Text style={[styles.planNumText, byPoint[i].length > 0 && styles.planNumTextBusy]}>{i + 1}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.requestName} numberOfLines={1}>
+              {formatTime(pickupTime(ride.departureAt, p.offsetMin))} · {p.name}
+            </Text>
+            <Text style={styles.requestAmount} numberOfLines={2}>
+              {byPoint[i].length ? who(byPoint[i]) : "Abhi koi passenger nahi"}
+            </Text>
+          </View>
+          {byPoint[i].length > 0 && OPEN_RIDE.includes(ride.status) && (
+            <TouchableOpacity style={styles.navBtn} onPress={() => openDirections(p, "driving")}>
+              <Text style={styles.navText}>Navigate</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      ))}
+    </>
+  );
+}
 
 const STATUS_PILL: Record<string, { label: string; bg: string; fg: string }> = {
   active: { label: "Active", bg: colors.accentTint, fg: colors.accentDark },
@@ -80,6 +164,11 @@ export default function DriverRidesScreen({ navigation }: Props) {
           const pending = (item.bookings ?? []).filter((b) => b.status === "pending");
           const confirmed = (item.bookings ?? []).filter((b) => b.status === "confirmed");
           const pill = STATUS_PILL[item.status] ?? STATUS_PILL.active;
+          const points = ridePickupPoints(item);
+          const pickupOf = (b: Booking) => {
+            const i = pointIndexOf(points, b);
+            return `Pickup ${i + 1}: ${points[i]?.name ?? item.from.name}`;
+          };
           return (
             <View style={styles.card}>
               <View style={styles.rowBetween}>
@@ -99,6 +188,17 @@ export default function DriverRidesScreen({ navigation }: Props) {
                 </Text>
               </View>
 
+              <PickupPlan ride={item} />
+
+              {liveTripAvailable(item.departureAt, item.status) && (
+                <TouchableOpacity style={styles.liveBtn} onPress={() => navigation.navigate("LiveTrip", { rideId: item._id })}>
+                  {liveTripOpen(item.departureAt) && <View style={styles.liveDot} />}
+                  <Text style={styles.liveText}>
+                    {liveTripOpen(item.departureAt) ? "Live trip: passengers kahan hain, dekho" : "Live trip (departure se 30 min pehle shuru)"}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
               {pending.length > 0 && (
                 <>
                   <View style={styles.hr} />
@@ -111,7 +211,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           <Text style={styles.requestName} numberOfLines={1}>
                             {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
                           </Text>
-                          <Text style={styles.requestAmount}>₹{b.amount}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>₹{b.amount} · {pickupOf(b)}</Text>
                         </View>
                         <View style={styles.requestActions}>
                           <TouchableOpacity style={styles.approveBtn} onPress={() => decide(b._id, "confirmed")}>
@@ -140,7 +240,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           <Text style={styles.requestName} numberOfLines={1}>
                             {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
                           </Text>
-                          <Text style={styles.requestAmount}>₹{b.amount}</Text>
+                          <Text style={styles.requestAmount} numberOfLines={1}>₹{b.amount} · {pickupOf(b)}</Text>
                         </View>
                         <View style={styles.requestActions}>
                           <TouchableOpacity
@@ -235,6 +335,35 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: colors.ink100,
   },
+  linkText: { fontFamily: fonts.bold, fontSize: 12, color: colors.blue },
+  map: { height: 220, marginTop: spacing.md, marginBottom: spacing.xs },
+  planRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: spacing.md },
+  planNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.ink300,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  planNumBusy: { borderColor: colors.accent, backgroundColor: colors.accent },
+  planNumText: { fontFamily: fonts.extrabold, fontSize: 11, color: colors.ink500 },
+  planNumTextBusy: { color: colors.white },
+  navBtn: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.blueTint },
+  navText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.blue },
+  liveBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.ink900,
+  },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#3DDC97" },
+  liveText: { fontFamily: fonts.bold, fontSize: 13, color: colors.white },
   cancelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
 });

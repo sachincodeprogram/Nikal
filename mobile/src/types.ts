@@ -67,6 +67,17 @@ export interface GeoPlace {
   loc: { type: "Point"; coordinates: [number, number] };
 }
 
+// A meeting point the driver set on the map. offsetMin is minutes after the
+// ride's departureAt; fare is present only on GET /rides/:id.
+export interface PickupPoint {
+  _id: string;
+  name: string;
+  note?: string;
+  loc: { type: "Point"; coordinates: [number, number] };
+  offsetMin: number;
+  fare?: number;
+}
+
 export type RideStatus = "active" | "full" | "started" | "completed" | "cancelled";
 export type ApprovalMode = "auto" | "manual";
 
@@ -76,6 +87,9 @@ export interface Ride {
   vehicleId: string | Vehicle;
   from: GeoPlace;
   to: GeoPlace;
+  routePolyline?: string | null;
+  pickupPoints?: PickupPoint[];
+  waitMin?: number; // how long the driver waits at a pickup point
   departureAt: string;
   seatsTotal: number;
   seatsLeft: number;
@@ -84,6 +98,7 @@ export interface Ride {
   status: RideStatus;
   // present only on /rides/search results
   passengerFare?: number;
+  nearestPickup?: { _id: string | null; name: string; offsetMin: number; distanceM: number; fare: number | null };
   segmentKm?: number;
   totalKm?: number;
   bookings?: Booking[]; // present only on /rides/mine
@@ -99,6 +114,8 @@ export interface Booking {
   seats: number;
   amount: number;
   status: BookingStatus;
+  pickup?: GeoPlace;
+  pickupPointId?: string;
 }
 
 export interface Message {

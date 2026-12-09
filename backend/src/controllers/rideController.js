@@ -1,15 +1,20 @@
 import Booking from "../models/Booking.js";
-import Ride from "../models/Ride.js";
+import Ride, { WAIT_MIN_CHOICES } from "../models/Ride.js";
 import { hasVerifiedDrivingLicence } from "../models/User.js";
 import Vehicle from "../models/Vehicle.js";
 import { fetchRoute } from "../services/directions.js";
 import { suggestPricePerSeat } from "../services/pricing.js";
 import { refundPayment } from "../services/payments.js";
+import { buildPickupPoints, nearestPickupPoint, withPickupFares } from "../services/pickupPoints.js";
+import { endLiveTrip, isLive, liveAccess, liveWindow, snapshotFor } from "../services/liveTrip.js";
+import { notifyRideCancelled } from "../services/tripNotifications.js";
 import { matchRide, sampleWaypoints } from "../services/rideMatching.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { haversineMeters } from "../utils/geo.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MIN_LEAD_MIN = 10; // a ride must leave at least this far in the future
+const MAX_AHEAD_DAYS = 60;
 const STATUS_TRANSITIONS = ["started", "completed", "cancelled"];
 
 function toGeoPlace({ name, lat, lng }) {
@@ -48,11 +53,15 @@ export const getPriceSuggestion = asyncHandler(async (req, res) => {
   }
 
   const route = await resolveRoute(from, to);
-  res.json(suggestPricePerSeat(route.distanceMeters / 1000));
+  // polyline lets the app draw the route while the driver places pickup points.
+  res.json({ ...suggestPricePerSeat(route.distanceMeters / 1000), polyline: route.polyline });
 });
 
 export const createRide = asyncHandler(async (req, res) => {
-  const { from, to, departureAt, seatsTotal, pricePerSeat, approval, prefs, vehicleId } = req.body;
+  const { from, to, departureAt, seatsTotal, pricePerSeat, approval, prefs, vehicleId, pickupPoints, waitMin } = req.body;
+  if (waitMin != null && !WAIT_MIN_CHOICES.includes(Number(waitMin))) {
+    return res.status(400).json({ message: `waitMin must be one of ${WAIT_MIN_CHOICES.join(", ")}` });
+  }
 
   if (!from?.name || from?.lat == null || from?.lng == null) {
     return res.status(400).json({ message: "from.name, from.lat and from.lng are required" });
@@ -64,6 +73,18 @@ export const createRide = asyncHandler(async (req, res) => {
     return res
       .status(400)
       .json({ message: "departureAt, seatsTotal, pricePerSeat and vehicleId are required" });
+  }
+  const departure = new Date(departureAt);
+  if (Number.isNaN(departure.getTime())) {
+    return res.status(400).json({ message: "departureAt sahi date/time nahi hai" });
+  }
+  if (departure.getTime() < Date.now() + MIN_LEAD_MIN * 60_000) {
+    return res.status(400).json({
+      message: `Departure time kam se kam ${MIN_LEAD_MIN} minute baad ka hona chahiye. Beeta hua time nahi chun sakte.`,
+    });
+  }
+  if (departure.getTime() > Date.now() + MAX_AHEAD_DAYS * 86_400_000) {
+    return res.status(400).json({ message: `Ride sirf agle ${MAX_AHEAD_DAYS} din tak ke liye publish kar sakte ho` });
   }
 
   const vehicle = await Vehicle.findOne({ _id: vehicleId, userId: req.user._id });
@@ -87,14 +108,21 @@ export const createRide = asyncHandler(async (req, res) => {
     loc: { type: "Point", coordinates: [lng, lat] },
   }));
 
+  const geoFrom = toGeoPlace(from);
+  const geoTo = toGeoPlace(to);
+  const pickups = buildPickupPoints(pickupPoints, { from: geoFrom, to: geoTo, waypoints, pricePerSeat });
+  if (pickups.error) return res.status(400).json({ message: pickups.error });
+
   const ride = await Ride.create({
     driverId: req.user._id,
     vehicleId,
-    from: toGeoPlace(from),
-    to: toGeoPlace(to),
+    from: geoFrom,
+    to: geoTo,
     routePolyline: route.polyline,
     waypoints,
-    departureAt,
+    pickupPoints: pickups.points,
+    waitMin: waitMin == null ? undefined : Number(waitMin),
+    departureAt: departure,
     seatsTotal,
     seatsLeft: seatsTotal,
     pricePerSeat,
@@ -123,8 +151,15 @@ export const searchRides = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "fromLat/fromLng/toLat/toLng must be numbers" });
   }
 
-  const dayStart = new Date(`${date}T00:00:00.000Z`);
-  const dayEnd = new Date(`${date}T23:59:59.999Z`);
+  // `date` is the searcher's local calendar day, so bound it by their local
+  // midnight, not UTC midnight. tzOffset is Date#getTimezoneOffset() from the
+  // app (minutes, IST = -330); older app builds don't send it, so default to IST.
+  const parsedOffset = Number(req.query.tzOffset);
+  const tzOffsetMin =
+    Number.isFinite(parsedOffset) && Math.abs(parsedOffset) <= 14 * 60 ? parsedOffset : -330;
+  const [y, m, d] = date.split("-").map(Number);
+  const dayStart = new Date(Date.UTC(y, m - 1, d) + tzOffsetMin * 60_000);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60_000 - 1);
 
   const candidates = await Ride.find({
     status: "active",
@@ -141,7 +176,11 @@ export const searchRides = asyncHandler(async (req, res) => {
   const results = candidates
     .map((ride) => {
       const match = matchRide(ride, pickup, drop);
-      return match && { ...ride, ...match };
+      if (!match) return null;
+      // Where this passenger would board: the driver's pickup point closest
+      // to where they search from, with the fare from there.
+      const nearestPickup = nearestPickupPoint(ride, pickup, drop);
+      return { ...ride, ...match, nearestPickup, passengerFare: nearestPickup?.fare ?? match.passengerFare };
     })
     .filter(Boolean)
     .filter((ride) => {
@@ -189,9 +228,59 @@ export const getMyRides = asyncHandler(async (req, res) => {
 export const getRide = asyncHandler(async (req, res) => {
   const ride = await Ride.findById(req.params.id)
     .populate("driverId", "name photo avgRating ratingCount")
-    .populate("vehicleId");
+    .populate("vehicleId")
+    .lean();
   if (!ride) return res.status(404).json({ message: "Ride not found" });
-  res.json(ride);
+  res.json(withPickupFares(ride));
+});
+
+// Everything the live trip screen needs in one call. Only the driver and
+// confirmed passengers get it; a passenger sees the driver and their own
+// booking, the driver sees every confirmed passenger and where they board.
+export const getLiveTrip = asyncHandler(async (req, res) => {
+  const access = await liveAccess(req.params.id, req.user._id);
+  if (!access) return res.status(403).json({ message: "Is ride ka live trip sirf driver aur confirmed passengers dekh sakte hain" });
+
+  const ride = await Ride.findById(req.params.id)
+    .select("driverId vehicleId from to routePolyline pickupPoints waitMin departureAt status")
+    .populate("driverId", "name photo avgRating")
+    .populate("vehicleId", "type make model color plateNo")
+    .lean();
+  if (!ride) return res.status(404).json({ message: "Ride not found" });
+
+  const shape = (b) => ({
+    bookingId: b._id,
+    userId: b.passengerId?._id ?? b.passengerId,
+    name: b.passengerId?.name,
+    photo: b.passengerId?.photo,
+    seats: b.seats,
+    pickupPointId: b.pickupPointId,
+    pickup: b.pickup,
+  });
+
+  let passengers = [];
+  let me = null;
+  if (access.role === "driver") {
+    const bookings = await Booking.find({ rideId: ride._id, status: "confirmed" })
+      .populate("passengerId", "name photo")
+      .lean();
+    passengers = bookings.map(shape);
+  } else {
+    me = shape(access.booking);
+  }
+
+  const { driverId: driver, vehicleId: vehicle, ...rest } = ride;
+  res.json({
+    role: access.role,
+    ride: rest,
+    driver: { _id: driver?._id, name: driver?.name, photo: driver?.photo, avgRating: driver?.avgRating },
+    vehicle,
+    passengers,
+    me,
+    window: liveWindow(ride),
+    live: isLive(ride),
+    snapshot: snapshotFor(ride._id, access.role, req.user._id),
+  });
 });
 
 export const updateRideStatus = asyncHandler(async (req, res) => {
@@ -213,15 +302,19 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
   await ride.save();
 
   if (status === "cancelled") {
-    const bookings = await Booking.find({ rideId: ride._id, status: "confirmed" });
+    // Pending requests are closed too, so they don't hang around forever.
+    const bookings = await Booking.find({ rideId: ride._id, status: { $in: ["confirmed", "pending"] } });
     for (const booking of bookings) {
+      const wasConfirmed = booking.status === "confirmed";
       booking.status = "cancelled";
       await booking.save();
-      await refundPayment(booking.paymentId);
+      if (wasConfirmed) await refundPayment(booking.paymentId);
     }
+    notifyRideCancelled(ride, bookings.map((b) => b.passengerId));
   } else if (status === "completed") {
     await Booking.updateMany({ rideId: ride._id, status: "confirmed" }, { status: "completed" });
   }
+  if (status === "cancelled" || status === "completed") endLiveTrip(ride._id);
 
   res.json(ride);
 });

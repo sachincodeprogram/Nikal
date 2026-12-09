@@ -1,7 +1,8 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React from "react";
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { BikeIcon, CarIcon, ChevronRightIcon, ClockIcon, ShieldCheckIcon, StarIcon } from "../components/icons";
+import { BikeIcon, CarIcon, ChevronRightIcon, ClockIcon, PinIcon, ShieldCheckIcon, StarIcon } from "../components/icons";
+import { formatDistance, formatTime, pickupTime } from "../utils/geo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { User, Vehicle } from "../types";
@@ -44,7 +45,7 @@ export default function RideResultsScreen({ route, navigation }: Props) {
         return (
           <TouchableOpacity
             style={styles.card}
-            onPress={() => navigation.navigate("RideDetail", { rideId: item._id })}
+            onPress={() => navigation.navigate("RideDetail", { rideId: item._id, preferPickupId: item.nearestPickup?._id })}
             activeOpacity={0.75}
           >
             <View style={styles.rowBetween}>
@@ -66,6 +67,16 @@ export default function RideResultsScreen({ route, navigation }: Props) {
                 {item.totalKm ? `  ·  ${item.totalKm.toFixed(1)} km` : ""}
               </Text>
             </View>
+
+            {item.nearestPickup && (
+              <View style={styles.pickupRow}>
+                <PinIcon size={13} color={colors.accentDark} />
+                <Text style={styles.pickupText} numberOfLines={1}>
+                  Pickup: {item.nearestPickup.name} · {formatTime(pickupTime(item.departureAt, item.nearestPickup.offsetMin))}
+                </Text>
+                <Text style={styles.pickupDist}>{formatDistance(item.nearestPickup.distanceM)} door</Text>
+              </View>
+            )}
 
             <View style={styles.hr} />
 
@@ -113,6 +124,18 @@ const styles = StyleSheet.create({
   route: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink900, flexShrink: 1 },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: spacing.sm },
   metaText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink500 },
+  pickupRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: spacing.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: colors.accentTint,
+  },
+  pickupText: { flex: 1, fontFamily: fonts.bold, fontSize: 12, color: colors.accentDark },
+  pickupDist: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500 },
   hr: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
   driverRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   avatar: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },

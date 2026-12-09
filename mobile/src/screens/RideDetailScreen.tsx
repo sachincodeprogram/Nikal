@@ -16,38 +16,58 @@ import UserActionsSheet from "../components/UserActionsSheet";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { placeLat, placeLng, Ride, User, Vehicle } from "../types";
+import RideMap from "../components/RideMap";
+import { formatTime, openDirections, pickupTime, ridePickupPoints, routeLine, toLatLng } from "../utils/geo";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RideDetail">;
 
+const pointKey = (id: string) => id || "start";
+
 export default function RideDetailScreen({ route }: Props) {
-  const { rideId } = route.params;
+  const { rideId, preferPickupId } = route.params;
   const insets = useSafeAreaInsets();
   const [ride, setRide] = useState<Ride | null>(null);
   const [booking, setBooking] = useState(false);
   const [showActions, setShowActions] = useState(false);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   useEffect(() => {
-    api.get(`/rides/${rideId}`).then(({ data }) => setRide(data));
+    api.get(`/rides/${rideId}`).then(({ data }: { data: Ride }) => {
+      setRide(data);
+      const points = ridePickupPoints(data);
+      // Pre-select the point nearest to where they searched from, if known.
+      const preferred = preferPickupId && points.find((p) => p._id === preferPickupId);
+      if (preferred) setSelectedKey(pointKey(preferred._id));
+      else if (points.length === 1) setSelectedKey(pointKey(points[0]._id));
+    });
   }, [rideId]);
 
-  // NOTE: books the whole published route (pickup = ride.from, drop =
-  // ride.to). A pickup/drop picker on the map is future work — see
-  // mobile/README roadmap.
+  // The passenger boards at one of the driver's pickup points and rides to
+  // the end of the route.
   async function book() {
     if (!ride) return;
+    const point = ridePickupPoints(ride).find((p) => pointKey(p._id) === selectedKey);
+    if (!point) {
+      Alert.alert("Pickup point chuno", "Map ya list me se woh jagah chuno jahan aap driver se miloge.");
+      return;
+    }
     setBooking(true);
     try {
       const { data } = await api.post("/bookings", {
         rideId,
         seats: 1,
-        pickup: { name: ride.from.name, lat: placeLat(ride.from), lng: placeLng(ride.from) },
+        pickupPointId: point._id || undefined,
+        pickup: { name: point.name, lat: point.loc.coordinates[1], lng: point.loc.coordinates[0] },
         drop: { name: ride.to.name, lat: placeLat(ride.to), lng: placeLng(ride.to) },
       });
+      const when = formatTime(pickupTime(ride.departureAt, point.offsetMin));
       Alert.alert(
         data.status === "confirmed" ? "Booking confirmed!" : "Request bheji gayi",
-        data.status === "confirmed"
+        (data.status === "confirmed"
           ? "Aapki seat confirm ho gayi hai."
-          : "Driver approve karega to confirm hogi."
+          : "Driver approve karega to confirm hogi.") +
+          `\n\nPickup: ${point.name}, ${when}. Time se 5 minute pehle pahunch jaana, driver ${ride.waitMin ?? 3} min tak rukega. ` +
+          "Driver aane se pehle aur pahunchte hi app notification bhejega, call karne ki zaroorat nahi."
       );
     } catch (err: any) {
       Alert.alert("Booking failed", err?.response?.data?.message ?? err.message);
@@ -67,6 +87,11 @@ export default function RideDetailScreen({ route }: Props) {
   const driver = ride.driverId as User;
   const vehicle = ride.vehicleId as Vehicle;
   const isBike = vehicle?.type === "BIKE";
+  const points = ridePickupPoints(ride);
+  const selected = points.find((p) => pointKey(p._id) === selectedKey);
+  const fare = selected?.fare ?? ride.pricePerSeat;
+  const fromLL = toLatLng(ride.from);
+  const toLL = toLatLng(ride.to);
 
   return (
     <View style={styles.screen}>
@@ -94,6 +119,63 @@ export default function RideDetailScreen({ route }: Props) {
               {new Date(ride.departureAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </Text>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.label}>Kahan miloge? Pickup point chuno</Text>
+          <RideMap
+            preview
+            style={styles.map}
+            from={fromLL}
+            to={toLL}
+            route={routeLine(ride.routePolyline, fromLL, toLL)}
+            points={points.map((p, i) => ({
+              key: pointKey(p._id),
+              coordinate: toLatLng(p),
+              label: String(i + 1),
+              title: p.name,
+              description: formatTime(pickupTime(ride.departureAt, p.offsetMin)),
+            }))}
+            selectedKey={selectedKey}
+            onSelect={setSelectedKey}
+          />
+          {points.map((p, i) => {
+            const key = pointKey(p._id);
+            const active = key === selectedKey;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.pointRow, active && styles.pointRowActive]}
+                onPress={() => setSelectedKey(key)}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.radio, active && styles.radioActive]}>
+                  {active && <View style={styles.radioDot} />}
+                </View>
+                <View style={[styles.pointNum, active && styles.pointNumActive]}>
+                  <Text style={[styles.pointNumText, active && styles.pointNumTextActive]}>{i + 1}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pointName} numberOfLines={2}>
+                    {p.name}
+                  </Text>
+                  <Text style={styles.pointMeta} numberOfLines={2}>
+                    {formatTime(pickupTime(ride.departureAt, p.offsetMin))}
+                    {p.note ? ` · ${p.note}` : ""}
+                  </Text>
+                  {active && (
+                    <TouchableOpacity onPress={() => openDirections(p)} hitSlop={6}>
+                      <Text style={styles.directions}>Directions kholo ↗</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <Text style={styles.pointFare}>₹{p.fare ?? ride.pricePerSeat}</Text>
+              </TouchableOpacity>
+            );
+          })}
+          <Text style={styles.pointHint}>
+            Driver sirf inhi points par rukega, aur har point par {ride.waitMin ?? 3} min tak wait karega. Time se 5 min pehle pahunchna. Driver aate hi app aapko notification bhejega, call karne ki zaroorat nahi.
+          </Text>
         </View>
 
         <View style={styles.card}>
@@ -163,12 +245,12 @@ export default function RideDetailScreen({ route }: Props) {
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, spacing.xxl) }]}>
-        <TouchableOpacity style={styles.button} onPress={book} disabled={booking}>
+        <TouchableOpacity style={[styles.button, !selected && styles.buttonDisabled]} onPress={book} disabled={booking}>
           {booking ? (
             <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.buttonText}>
-              {ride.approval === "auto" ? "Book Now" : "Request to Book"} · ₹{ride.pricePerSeat}
+              {!selected ? "Pickup point chuno" : `${ride.approval === "auto" ? "Book Now" : "Request to Book"} · ₹${fare}`}
             </Text>
           )}
         </TouchableOpacity>
@@ -203,6 +285,47 @@ const styles = StyleSheet.create({
   routeRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   pinBadge: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center" },
   placeName: { fontFamily: fonts.bold, fontSize: 14, color: colors.ink900 },
+  map: { height: 220, marginBottom: spacing.sm },
+  pointRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
+  pointRowActive: { borderColor: colors.accent, backgroundColor: colors.accentTint },
+  radio: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: colors.ink300,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radioActive: { borderColor: colors.accent },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  pointNum: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.accent,
+    backgroundColor: colors.white,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pointNumActive: { backgroundColor: colors.accent },
+  pointNumText: { fontFamily: fonts.extrabold, fontSize: 11, color: colors.accentDark },
+  pointNumTextActive: { color: colors.white },
+  pointName: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink900 },
+  pointMeta: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 1 },
+  pointFare: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.accentDark },
+  directions: { fontFamily: fonts.bold, fontSize: 12, color: colors.blue, marginTop: 4 },
+  pointHint: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: spacing.md },
   hr: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   metaText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink500 },
@@ -273,5 +396,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     ...shadow.button,
   },
+  buttonDisabled: { backgroundColor: colors.ink300, shadowOpacity: 0, elevation: 0 },
   buttonText: { color: colors.white, fontFamily: fonts.bold, fontSize: 15 },
 });

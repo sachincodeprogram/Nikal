@@ -1,0 +1,116 @@
+// Push messages for bookings and the live trip, so nobody has to phone the
+// other side to find out what changed. Every function is fire-and-forget:
+// notifyUser never rejects.
+import { notifyUser } from "./push.js";
+
+// The app serves India, so times in notifications are IST.
+export function istTime(date) {
+  return new Date(date).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+}
+
+export function istDateTime(date) {
+  return new Date(date).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function pickupLine(ride, booking) {
+  const points = ride.pickupPoints ?? [];
+  const i = points.findIndex((p) => booking.pickupPointId && p._id.toString() === booking.pickupPointId.toString());
+  const point = i >= 0 ? points[i] : null;
+  const name = point?.name ?? booking.pickup?.name ?? ride.from?.name;
+  const when = istTime(new Date(ride.departureAt).getTime() + (point?.offsetMin ?? 0) * 60_000);
+  return `Pickup ${i >= 0 ? i + 1 : 1}: ${name}, ${when}`;
+}
+
+export function notifyNewBooking(ride, booking, passengerName) {
+  const confirmed = booking.status === "confirmed";
+  notifyUser(ride.driverId, {
+    title: confirmed ? "Nayi booking confirm hui" : "Nayi booking request",
+    body: `${passengerName ?? "Passenger"}, ${booking.seats} seat · ${pickupLine(ride, booking)}${confirmed ? "" : " · Approve ya reject karo"}`,
+    data: { screen: "DriverRides", rideId: ride._id },
+  });
+}
+
+export function notifyBookingDecision(ride, booking) {
+  const confirmed = booking.status === "confirmed";
+  notifyUser(booking.passengerId, {
+    title: confirmed ? "Booking confirm ho gayi" : "Booking request reject hui",
+    body: confirmed
+      ? `${ride.from.name} → ${ride.to.name} · ${pickupLine(ride, booking)}`
+      : `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}. Doosri ride dhoondh sakte ho.`,
+    data: { screen: "MyBookings", rideId: ride._id },
+  });
+}
+
+export function notifyBookingCancelled(ride, booking, byDriver) {
+  notifyUser(byDriver ? booking.passengerId : booking.driverId, {
+    title: byDriver ? "Driver ne aapki booking cancel ki" : "Passenger ne booking cancel ki",
+    body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}`,
+    data: { screen: byDriver ? "MyBookings" : "DriverRides", rideId: ride._id },
+  });
+}
+
+export function notifyRideCancelled(ride, passengerIds) {
+  for (const id of passengerIds) {
+    notifyUser(id, {
+      title: "Driver ne ride cancel kar di",
+      body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}. Doosri ride dhoondh lo. Payment hua tha to refund ho jayega.`,
+      data: { screen: "MyBookings", rideId: ride._id },
+    });
+  }
+}
+
+// Sent automatically from the driver's live position: the driver never
+// taps anything for these.
+export function notifyDriverApproaching({ rideId, recipients, pointName, distanceM }) {
+  const minutes = Math.max(2, Math.round(((distanceM * 1.3) / 1000 / 22) * 60));
+  for (const id of recipients) {
+    notifyUser(id, {
+      title: `Driver lagbhag ${minutes} min me pahunchega`,
+      body: `${pointName} par aa jao. Live map par gaadi dekho.`,
+      data: { screen: "LiveTrip", rideId: String(rideId) },
+    });
+  }
+}
+
+export function notifyDriverArrived({ rideId, recipients, pointName, vehicleLabel, waitMin }) {
+  for (const id of recipients) {
+    notifyUser(id, {
+      title: `Driver ${pointName} par pahunch gaya`,
+      body: `${vehicleLabel ? `Gaadi: ${vehicleLabel}. ` : ""}Driver ${waitMin} min tak rukega.`,
+      data: { screen: "LiveTrip", rideId: String(rideId) },
+    });
+  }
+}
+
+const DRIVER_STATUS = {
+  on_way: ["Driver nikal gaya hai", "Live map par dekho driver kahan hai"],
+  arrived: ["Driver pickup par pahunch gaya", "Apne pickup point par aa jao"],
+  waiting: ["Driver aapka wait kar raha hai", "Jaldi pickup point par pahuncho"],
+};
+const PASSENGER_STATUS = {
+  coming: "aa raha hai",
+  at_pickup: "pickup point par pahunch gaya",
+  late_5: "5 min late hai",
+  late_10: "10 min late hai",
+};
+
+// A live-trip status tap: a driver's goes to every confirmed passenger, a
+// passenger's goes to the driver.
+export function notifyTripStatus({ rideId, code, recipients, senderName }) {
+  let title;
+  let body;
+  if (DRIVER_STATUS[code]) [title, body] = DRIVER_STATUS[code];
+  else if (PASSENGER_STATUS[code]) {
+    title = `${senderName || "Passenger"} ${PASSENGER_STATUS[code]}`;
+    body = "Live trip me dekho";
+  } else return;
+  for (const id of recipients) {
+    notifyUser(id, { title, body, data: { screen: "LiveTrip", rideId: String(rideId) } });
+  }
+}

@@ -13,6 +13,11 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import SplashOverlay from "./src/components/SplashOverlay";
 import { AuthProvider } from "./src/context/AuthContext";
 import RootNavigator from "./src/navigation/RootNavigator";
+import {
+  flushPendingNotification,
+  listenForNotificationTaps,
+  navigationRef,
+} from "./src/navigation/notificationRouting";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -31,11 +36,17 @@ export default function App() {
     SplashScreen.hideAsync();
   }, []);
 
+  useEffect(() => listenForNotificationTaps(), []);
+
   return (
     <SafeAreaProvider>
       {fontsLoaded && (
         <AuthProvider>
-          <NavigationContainer>
+          <NavigationContainer
+            ref={navigationRef}
+            onReady={flushPendingNotification}
+            onStateChange={flushPendingNotification}
+          >
             <RootNavigator />
             <StatusBar style="dark" />
           </NavigationContainer>

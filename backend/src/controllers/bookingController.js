@@ -1,6 +1,9 @@
 import Booking from "../models/Booking.js";
 import Ride from "../models/Ride.js";
 import { refundPayment } from "../services/payments.js";
+import { forgetPassenger, refreshTripPlan } from "../services/liveTrip.js";
+import { choosePickupPoint } from "../services/pickupPoints.js";
+import { notifyBookingCancelled, notifyBookingDecision, notifyNewBooking } from "../services/tripNotifications.js";
 import { matchRide } from "../services/rideMatching.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
@@ -38,7 +41,20 @@ export const createBooking = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Not enough seats left" });
   }
 
-  const match = matchRide(ride, pickup, drop);
+  // Passengers board only at one of the driver's pickup points, never at an
+  // ad-hoc spot, so the driver need not take calls on the road about where
+  // to meet. Rides published before pickup points existed have none.
+  let boardAt = pickup;
+  const point = choosePickupPoint(ride, req.body.pickupPointId, pickup);
+  if (ride.pickupPoints?.length && !point) {
+    return res.status(400).json({ message: "Yeh pickup point is ride me nahi hai. Driver ka koi pickup point chuno." });
+  }
+  if (point) {
+    const [lng, lat] = point.loc.coordinates;
+    boardAt = { name: point.name, lat, lng };
+  }
+
+  const match = matchRide(ride, boardAt, drop);
   if (!match) {
     return res.status(400).json({ message: "Pickup/drop is not on this ride's route" });
   }
@@ -50,7 +66,8 @@ export const createBooking = asyncHandler(async (req, res) => {
     passengerId: req.user._id,
     driverId: ride.driverId,
     seats,
-    pickup: toGeoStop(pickup),
+    pickup: toGeoStop(boardAt),
+    pickupPointId: point?._id,
     drop: toGeoStop(drop),
     amount: match.passengerFare * seats,
     status: autoConfirm ? "confirmed" : "pending",
@@ -62,13 +79,15 @@ export const createBooking = asyncHandler(async (req, res) => {
     await ride.save();
   }
 
+  if (autoConfirm) refreshTripPlan(ride._id);
+  notifyNewBooking(ride, booking, req.user.name);
   res.status(201).json(booking);
 });
 
 export const getMyBookings = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({ passengerId: req.user._id })
     .sort({ createdAt: -1 })
-    .populate("rideId", "from to departureAt status")
+    .populate("rideId", "from to departureAt status pickupPoints")
     .populate("driverId", "name photo avgRating ratingCount");
   res.json(bookings);
 });
@@ -97,8 +116,8 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: `Booking is already ${booking.status}` });
   }
 
+  const ride = await Ride.findById(booking.rideId);
   if (status === "confirmed") {
-    const ride = await Ride.findById(booking.rideId);
     if (!ride || ride.seatsLeft < booking.seats) {
       return res.status(400).json({ message: "Not enough seats left to confirm this booking" });
     }
@@ -109,6 +128,8 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
 
   booking.status = status;
   await booking.save();
+  if (ride) notifyBookingDecision(ride, booking);
+  if (status === "confirmed") refreshTripPlan(booking.rideId);
   res.json(booking);
 });
 
@@ -131,14 +152,17 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   booking.status = "cancelled";
   await booking.save();
 
+  const ride = await Ride.findById(booking.rideId);
+  if (ride) notifyBookingCancelled(ride, booking, isDriver);
+
   if (wasConfirmed) {
-    const ride = await Ride.findById(booking.rideId);
     if (ride) {
       ride.seatsLeft += booking.seats;
       if (ride.status === "full") ride.status = "active";
       await ride.save();
     }
     await refundPayment(booking.paymentId);
+    await forgetPassenger(booking.rideId, booking.passengerId);
   }
 
   res.json(booking);

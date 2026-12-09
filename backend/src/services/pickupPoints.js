@@ -1,6 +1,6 @@
 import { MAX_PICKUP_OFFSET_MIN, MAX_PICKUP_POINTS } from "../models/Ride.js";
 import { haversineMeters } from "../utils/geo.js";
-import { nearestPointOnLine, point as turfPoint } from "@turf/turf";
+import { length, nearestPointOnLine, point as turfPoint } from "@turf/turf";
 import { buildRouteLine, matchRide } from "./rideMatching.js";
 
 function isCoord(n, limit) {
@@ -119,6 +119,8 @@ export function choosePickupPoint(ride, pickupPointId, pickup) {
 //   pickups: [{ key, _id, name, offsetMin, lat, lng }],
 //   drops:   [{ key, kind: "point" | "search" | "end", _id?, name, offsetMin?, lat, lng, alongKm }],
 //   fares:   { [pickupKey]: { [dropKey]: fare } }   (only pairs that work)
+//   totalKm: length of the whole route
+// Pickups and drops carry alongKm: how far along the route they are.
 // }
 // Pickup keys: point id, or "start" for rides from before pickup points.
 // Drop keys: point id, "end", or "search".
@@ -156,6 +158,7 @@ export function rideStops(ride, searchDrop) {
     });
   }
   for (const d of drops) d.alongKm = Math.round(along(d) * 10) / 10;
+  for (const p of pickups) p.alongKm = Math.round(along(p) * 10) / 10;
   drops.sort((a, b) => a.alongKm - b.alongKm);
 
   const fares = {};
@@ -169,7 +172,9 @@ export function rideStops(ride, searchDrop) {
   }
   // A searched place no pickup can reach (off the route) isn't offered.
   const reachable = new Set(Object.values(fares).flatMap((f) => Object.keys(f)));
-  return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares };
+  // totalKm: the whole route, so the app can show what share a passenger rides.
+  const totalKm = Math.round(length(line, { units: "kilometers" }) * 10) / 10;
+  return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares, totalKm };
 }
 
 // The drop a booking uses, from what the app sent: one of the ride's pins,

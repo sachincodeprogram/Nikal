@@ -83,3 +83,12 @@ describe("chooseDrop", () => {
     expect(chooseDrop(ride, undefined, { name: "X", lat: 1, lng: 2 }).drop).toEqual({ name: "X", lat: 1, lng: 2 });
   });
 });
+
+describe("rideStops distances", () => {
+  it("gives route positions and the total, for showing km ridden", () => {
+    const { pickups, drops, totalKm } = rideStops(buildRide());
+    expect(totalKm).toBeCloseTo(40, 0);
+    expect(pickups.map((p) => Math.round(p.alongKm))).toEqual([0, 10, 30]);
+    expect(drops.find((d) => d.key === "end").alongKm).toBeCloseTo(40, 0);
+  });
+});

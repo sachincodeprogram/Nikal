@@ -164,6 +164,17 @@ export default function RideDetailScreen({ route }: Props) {
   const fromLL = toLatLng(ride.from);
   const toLL = toLatLng(ride.to);
 
+  // How far the passenger rides, for showing the fare's working. Only an
+  // up-to-date server sends route positions.
+  const pickupStop = stops.pickups.find((p) => p.key === selectedKey);
+  const kmFrom = (d: RideStop) =>
+    pickupStop?.alongKm != null && d.alongKm != null ? Math.max(0, Math.round((d.alongKm - pickupStop.alongKm) * 10) / 10) : null;
+  const tripKm = dropStop ? kmFrom(dropStop) : null;
+  const totalKm = stops.totalKm ?? null;
+  const share = tripKm != null && totalKm ? Math.min(100, Math.round((tripKm / totalKm) * 100)) : null;
+  // The fare is the share of the full price, unless the minimum fare applies.
+  const minFareApplied = fare != null && share != null && fare > Math.round((ride.pricePerSeat * share) / 100) + 5;
+
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.container}>
@@ -193,7 +204,7 @@ export default function RideDetailScreen({ route }: Props) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>Kahan miloge? Pickup point chuno</Text>
+          <StepTitle n={1} title="Kahan se baithoge?" done={!!selected} sub="Driver ka pickup point chuno" />
           <RideMap
             preview
             style={styles.map}
@@ -259,7 +270,7 @@ export default function RideDetailScreen({ route }: Props) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.label}>Kahan utroge? Drop point chuno</Text>
+          <StepTitle n={2} title="Kahan utroge?" done={!!dropStop} sub="Jahan utroge, kiraya wahin tak ka lagega" />
           {dropChoices.length === 0 ? (
             <Text style={styles.pointHint}>Is pickup ke baad route par koi drop point nahi hai. Pehle wala pickup chuno.</Text>
           ) : (
@@ -288,15 +299,87 @@ export default function RideDetailScreen({ route }: Props) {
                     </Text>
                   </View>
                   {price != null && (
-                    <Text style={styles.dropFare}>
-                      {pickupFares ? "" : "se "}₹{price}
-                    </Text>
+                    <View style={styles.fareCol}>
+                      <Text style={styles.dropFare}>
+                        {pickupFares ? "" : "se "}₹{price}
+                      </Text>
+                      {kmFrom(d) != null && <Text style={styles.fareKm}>{kmFrom(d)} km</Text>}
+                    </View>
                   )}
                 </TouchableOpacity>
               );
             })
           )}
           <Text style={styles.pointHint}>Kiraya utni hi doori ka lagega jitna aap safar karoge.</Text>
+        </View>
+
+        <View style={[styles.card, fare != null && styles.tripCard]}>
+          <Text style={styles.label}>Aapki trip</Text>
+          {fare != null && selected && dropStop ? (
+            <>
+              <View style={styles.timeline}>
+                <View style={styles.timelineRail}>
+                  <View style={[styles.timelineDot, { backgroundColor: colors.accent }]} />
+                  <View style={styles.timelineLine} />
+                  <View style={[styles.timelineDot, { backgroundColor: colors.ink900 }]} />
+                </View>
+                <View style={{ flex: 1, gap: 14 }}>
+                  <View>
+                    <Text style={styles.timelineKicker}>
+                      Pickup · {formatTime(pickupTime(ride.departureAt, selected.offsetMin))}
+                    </Text>
+                    <Text style={styles.timelinePlace} numberOfLines={2}>
+                      {selected.name}
+                    </Text>
+                  </View>
+                  {tripKm != null && <Text style={styles.timelineKm}>{tripKm} km safar</Text>}
+                  <View>
+                    <Text style={styles.timelineKicker}>Drop</Text>
+                    <Text style={styles.timelinePlace} numberOfLines={2}>
+                      {dropStop.name}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.hr} />
+              <View style={styles.billRow}>
+                <Text style={styles.billLabel}>Poori ride{totalKm ? ` (${totalKm} km)` : ""}</Text>
+                <Text style={styles.billValue}>₹{ride.pricePerSeat}</Text>
+              </View>
+              {share != null && share < 100 && (
+                <View style={styles.billRow}>
+                  <Text style={styles.billLabel}>
+                    Aapka hissa ({tripKm} km · {share}%)
+                  </Text>
+                  <Text style={styles.billValue}>₹{Math.round((ride.pricePerSeat * share) / 100)}</Text>
+                </View>
+              )}
+              {minFareApplied && (
+                <View style={styles.billRow}>
+                  <Text style={styles.billLabel}>Minimum kiraya laga</Text>
+                  <Text style={styles.billValue}>₹{fare}</Text>
+                </View>
+              )}
+              <View style={[styles.billRow, styles.billTotal]}>
+                <Text style={styles.billTotalLabel}>Aapka kiraya / seat</Text>
+                <Text style={styles.billTotalValue}>₹{fare}</Text>
+              </View>
+              {fare < ride.pricePerSeat && (
+                <View style={styles.saveChip}>
+                  <Text style={styles.saveChipText}>Poori ride se ₹{ride.pricePerSeat - fare} kam</Text>
+                </View>
+              )}
+              <Text style={styles.priceNote}>
+                Driver ko bhi yahi kiraya aur aapka drop point dikhega. {ride.seatsLeft} / {ride.seatsTotal} seats khaali.
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.priceNote}>
+              {!selected ? "Pehle pickup point chuno." : "Ab drop point chuno."} Uske baad yahan aapki trip aur kiraya ka poora hisaab
+              dikhega.
+            </Text>
+          )}
         </View>
 
         <View style={styles.card}>
@@ -353,52 +436,36 @@ export default function RideDetailScreen({ route }: Props) {
           </View>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.label}>Aapka kiraya</Text>
-          {fare != null && selected && dropStop ? (
-            <>
-              <View style={styles.priceRow}>
-                <Text style={styles.price}>₹{fare}</Text>
-                <Text style={styles.priceUnit}>/ seat</Text>
-              </View>
-              <View style={styles.tripLine}>
-                <View style={[styles.tripDot, { backgroundColor: colors.accent }]} />
-                <Text style={styles.tripText} numberOfLines={1}>
-                  {selected.name}
-                </Text>
-              </View>
-              <View style={styles.tripLine}>
-                <View style={[styles.tripDot, { backgroundColor: colors.ink900 }]} />
-                <Text style={styles.tripText} numberOfLines={1}>
-                  {dropStop.name}
-                </Text>
-              </View>
-              {fare < ride.pricePerSeat && (
-                <Text style={styles.priceNote}>
-                  Poori ride ₹{ride.pricePerSeat} ki hai. Aap sirf apne hisse ka ₹{fare} doge.
-                </Text>
-              )}
-            </>
-          ) : (
-            <Text style={styles.priceNote}>Pickup aur drop point chuno, kiraya yahan dikhega.</Text>
-          )}
-          <Text style={styles.priceNote}>
-            {ride.seatsLeft} / {ride.seatsTotal} seats khaali
-          </Text>
-        </View>
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, spacing.xxl) }]}>
-        <TouchableOpacity style={[styles.button, fare == null && styles.buttonDisabled]} onPress={book} disabled={booking}>
+        {fare != null && selected && dropStop ? (
+          <View style={styles.barSummary}>
+            <Text style={styles.barFare}>
+              ₹{fare}
+              <Text style={styles.barUnit}> / seat</Text>
+            </Text>
+            <Text style={styles.barRoute} numberOfLines={1}>
+              {selected.name} → {dropStop.name}
+            </Text>
+          </View>
+        ) : null}
+        <TouchableOpacity
+          style={[styles.button, fare != null && styles.buttonCompact, fare == null && styles.buttonDisabled]}
+          onPress={book}
+          disabled={booking}
+        >
           {booking ? (
             <ActivityIndicator color={colors.white} />
           ) : (
             <Text style={styles.buttonText}>
               {!selected
-                ? "Pickup point chuno"
+                ? "① Pickup point chuno"
                 : fare == null
-                ? "Drop point chuno"
-                : `${ride.approval === "auto" ? "Book Now" : "Request to Book"} · ₹${fare}`}
+                ? "② Drop point chuno"
+                : ride.approval === "auto"
+                ? "Book karo"
+                : "Request bhejo"}
             </Text>
           )}
         </TouchableOpacity>
@@ -407,7 +474,83 @@ export default function RideDetailScreen({ route }: Props) {
   );
 }
 
+// A numbered booking step; turns into a tick once it's done.
+function StepTitle({ n, title, sub, done }: { n: number; title: string; sub: string; done: boolean }) {
+  return (
+    <View style={styles.step}>
+      <View style={[styles.stepNum, done && styles.stepNumDone]}>
+        <Text style={[styles.stepNumText, done && styles.stepNumTextDone]}>{done ? "✓" : n}</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.stepTitle}>{title}</Text>
+        <Text style={styles.stepSub}>{sub}</Text>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  step: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.md },
+  stepNum: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: colors.ink300,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepNumDone: { backgroundColor: colors.accent, borderColor: colors.accent },
+  stepNumText: { fontFamily: fonts.extrabold, fontSize: 12.5, color: colors.ink500 },
+  stepNumTextDone: { color: colors.white },
+  stepTitle: { fontFamily: fonts.extrabold, fontSize: 15.5, color: colors.ink900 },
+  stepSub: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink500, marginTop: 1 },
+  fareCol: { alignItems: "flex-end" },
+  fareKm: { fontFamily: fonts.semibold, fontSize: 11, color: colors.ink500, marginTop: 1 },
+  tripCard: { borderColor: colors.accent, borderWidth: 1.5 },
+  timeline: { flexDirection: "row", gap: spacing.md },
+  timelineRail: { alignItems: "center", paddingTop: 4, paddingBottom: 4 },
+  timelineDot: { width: 12, height: 12, borderRadius: 6 },
+  timelineLine: { flex: 1, width: 2, backgroundColor: colors.ink200, marginVertical: 3 },
+  timelineKicker: {
+    fontFamily: fonts.bold,
+    fontSize: 10.5,
+    color: colors.ink500,
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
+  timelinePlace: { fontFamily: fonts.bold, fontSize: 14, color: colors.ink900, marginTop: 1 },
+  timelineKm: {
+    alignSelf: "flex-start",
+    fontFamily: fonts.bold,
+    fontSize: 11.5,
+    color: colors.ink700,
+    backgroundColor: colors.ink100,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  billRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 4 },
+  billLabel: { fontFamily: fonts.semibold, fontSize: 13, color: colors.ink500 },
+  billValue: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink700 },
+  billTotal: { borderTopWidth: 1, borderTopColor: colors.border, borderStyle: "dashed", marginTop: 6, paddingTop: 10 },
+  billTotalLabel: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.ink900 },
+  billTotalValue: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.accentDark },
+  saveChip: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.accentTint,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    marginTop: 8,
+  },
+  saveChipText: { fontFamily: fonts.bold, fontSize: 12, color: colors.accentDark },
+  barSummary: { flex: 1, marginRight: spacing.md },
+  barFare: { fontFamily: fonts.extrabold, fontSize: 21, color: colors.ink900 },
+  barUnit: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink500 },
+  barRoute: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink500, marginTop: 1 },
+  buttonCompact: { flex: 0, paddingHorizontal: 26 },
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.bg },
   container: { padding: spacing.xl, gap: spacing.md, paddingBottom: 130 },
@@ -551,8 +694,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    flexDirection: "row",
+    alignItems: "center",
   },
   button: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.accent,

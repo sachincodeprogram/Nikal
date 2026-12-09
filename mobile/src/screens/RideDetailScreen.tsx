@@ -43,10 +43,11 @@ function stopsOf(ride: Ride): RideStops {
   return { pickups, drops: [end], fares };
 }
 
-function dropSub(d: RideStop, departureAt: string) {
-  if (d.kind === "end") return "Ride ki aakhri manzil";
-  if (d.kind === "search") return "Aapki search ki gayi jagah";
-  return `Driver ka point · lagbhag ${formatTime(pickupTime(departureAt, d.offsetMin ?? 0))}`;
+function dropSub(d: RideStop, departureAt: string, km: number | null) {
+  const dist = km != null ? ` · ${km} km` : "";
+  if (d.kind === "end") return `Aakhri manzil${dist}`;
+  if (d.kind === "search") return `Aapki search ki jagah${dist}`;
+  return `Lagbhag ${formatTime(pickupTime(departureAt, d.offsetMin ?? 0))}${dist}`;
 }
 
 export default function RideDetailScreen({ route, navigation }: Props) {
@@ -112,7 +113,9 @@ export default function RideDetailScreen({ route, navigation }: Props) {
           ? "Aapki seat confirm ho gayi hai."
           : "Driver approve karega to confirm hogi.") +
           `\n\nPickup: ${point.name}, ${when}\nDrop: ${dropStop.name}\nKiraya: ₹${data.amount}\n\nTime se 5 minute pehle pahunch jaana, driver ${ride.waitMin ?? 3} min tak rukega. ` +
-          "Driver aane se pehle aur pahunchte hi app notification bhejega, call karne ki zaroorat nahi."
+          "Driver aane se pehle aur pahunchte hi app notification bhejega, call karne ki zaroorat nahi.",
+        [{ text: "My Bookings dekho", onPress: () => navigation.replace("MyBookings") }],
+        { cancelable: false }
       );
     } catch (err: any) {
       const data = err?.response?.data;
@@ -267,8 +270,13 @@ export default function RideDetailScreen({ route, navigation }: Props) {
                     </TouchableOpacity>
                   )}
                 </View>
-                {dropKey && stops.fares[key]?.[dropKey] != null && (
-                  <Text style={styles.pointFare}>₹{stops.fares[key][dropKey]}</Text>
+                {dropStop && stops.fares[key]?.[dropStop.key] != null && (
+                  <View style={styles.fareCol}>
+                    <Text style={styles.pointFare}>₹{stops.fares[key][dropStop.key]}</Text>
+                    <Text style={styles.fareKm} numberOfLines={1}>
+                      {dropStop.name.split(",")[0].slice(0, 14)} tak
+                    </Text>
+                  </View>
                 )}
               </TouchableOpacity>
             );
@@ -304,7 +312,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
                       {d.name}
                     </Text>
                     <Text style={styles.pointMeta} numberOfLines={1}>
-                      {dropSub(d, ride.departureAt)}
+                      {dropSub(d, ride.departureAt, kmFrom(d))}
                     </Text>
                   </View>
                   {price != null && (
@@ -312,7 +320,6 @@ export default function RideDetailScreen({ route, navigation }: Props) {
                       <Text style={styles.dropFare}>
                         {pickupFares ? "" : "se "}₹{price}
                       </Text>
-                      {kmFrom(d) != null && <Text style={styles.fareKm}>{kmFrom(d)} km</Text>}
                     </View>
                   )}
                 </TouchableOpacity>

@@ -232,6 +232,7 @@ export default function PublishRideScreen({ navigation }: Props) {
   return (
     <ScrollView
       style={styles.screen}
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.xxxl }]}
     >
       <Text style={styles.label}>Vehicle</Text>

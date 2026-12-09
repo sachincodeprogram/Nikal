@@ -25,6 +25,8 @@ type Props = {
   // scrolls), and a tap opens it full screen.
   preview?: boolean;
   expandTitle?: string;
+  // Set on the full-screen copy: leaves room for the header above the points.
+  edgePadding?: typeof EDGE_PADDING;
 };
 
 const EDGE_PADDING = { top: 48, right: 40, bottom: 40, left: 40 };
@@ -32,7 +34,7 @@ const EDGE_PADDING = { top: 48, right: 40, bottom: 40, left: 40 };
 // The ride's route with its start, destination and numbered pickup points.
 // Zooms to fit everything whenever the set of points changes.
 export default function RideMap(props: Props) {
-  const { from, to, route, points, selectedKey, onSelect, style, preview, expandTitle } = props;
+  const { from, to, route, points, selectedKey, onSelect, style, preview, expandTitle, edgePadding } = props;
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = useState(false);
   const mapRef = useRef<MapView>(null);
@@ -51,7 +53,7 @@ export default function RideMap(props: Props) {
     if (fitCoords.length === 1) {
       mapRef.current?.animateToRegion({ ...fitCoords[0], latitudeDelta: 0.02, longitudeDelta: 0.02 }, 300);
     } else {
-      mapRef.current?.fitToCoordinates(fitCoords, { edgePadding: EDGE_PADDING, animated: true });
+      mapRef.current?.fitToCoordinates(fitCoords, { edgePadding: edgePadding ?? EDGE_PADDING, animated: true });
     }
   }
 
@@ -114,7 +116,12 @@ export default function RideMap(props: Props) {
           </TouchableOpacity>
           <Modal visible={expanded} animationType="slide" onRequestClose={() => setExpanded(false)} statusBarTranslucent>
             <View style={styles.fullScreen}>
-              <RideMap {...props} preview={false} style={StyleSheet.absoluteFill} />
+              <RideMap
+                {...props}
+                preview={false}
+                style={styles.fullMap}
+                edgePadding={{ top: insets.top + 90, right: 40, bottom: insets.bottom + 40, left: 40 }}
+              />
               <View style={[styles.fullHeader, { top: insets.top + 10 }]}>
                 <Text style={styles.fullTitle} numberOfLines={1}>
                   {expandTitle ?? "Route aur pickup points"}
@@ -143,6 +150,8 @@ const styles = StyleSheet.create({
   },
   expandText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.white },
   fullScreen: { flex: 1, backgroundColor: colors.ink100 },
+  // Overrides the 240px preview height so the map fills the screen.
+  fullMap: { flex: 1, height: undefined, borderRadius: 0 },
   fullHeader: {
     position: "absolute",
     left: 12,

@@ -48,10 +48,20 @@ function PickupPlan({ ride }: { ride: RideWithBookings }) {
   const fromLL = toLatLng(ride.from);
   const toLL = toLatLng(ride.to);
 
-  const who = (list: Booking[]) =>
-    list
-      .map((b) => `${(b.passengerId as User)?.name ?? "Passenger"} (${b.seats})${b.status === "pending" ? " · request" : ""}`)
-      .join(", ");
+  // One entry per person (and per confirmed/request state), seats added up,
+  // so a passenger with several bookings isn't listed again and again.
+  const who = (list: Booking[]) => {
+    const groups = new Map<string, { name: string; seats: number; pending: boolean }>();
+    for (const b of list) {
+      const user = b.passengerId as User;
+      const pending = b.status === "pending";
+      const key = `${user?._id ?? b._id}:${pending}`;
+      const g = groups.get(key);
+      if (g) g.seats += b.seats;
+      else groups.set(key, { name: user?.name ?? "Passenger", seats: b.seats, pending });
+    }
+    return [...groups.values()].map((g) => `${g.name} (${g.seats})${g.pending ? " · request" : ""}`).join(", ");
+  };
 
   return (
     <>

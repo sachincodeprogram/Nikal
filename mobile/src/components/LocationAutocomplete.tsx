@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 
@@ -50,11 +50,16 @@ export default function LocationAutocomplete({ placeholder, onSelect }: Props) {
 
   async function pick(prediction: Prediction) {
     setOpen(false);
+    Keyboard.dismiss();
+    setQuery(prediction.description);
     setResolving(true);
     try {
       const { data } = await api.get("/places/details", { params: { placeId: prediction.placeId } });
       setQuery(data.name);
       onSelect(data);
+    } catch {
+      // Keep the typed text and reopen the list so the user can try again.
+      setOpen(true);
     } finally {
       setResolving(false);
     }

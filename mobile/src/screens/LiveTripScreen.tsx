@@ -324,7 +324,17 @@ export default function LiveTripScreen({ route, navigation }: Props) {
   // Driver: the next pickup point that still has passengers to collect.
   const driverSt = Object.values(statuses).find((s) => s.role === "driver");
   const lastArrived = driverSt?.code === "arrived" && driverSt.pointIndex != null ? driverSt.pointIndex : -1;
-  const ridersAt = (i: number) => (data?.passengers ?? []).filter((r) => points.indexOf(pointOf(points, r)!) === i);
+  // One entry per person at a point: a passenger with two bookings shows once,
+  // with their seats added up.
+  const ridersAt = (i: number) => {
+    const byUser = new Map<string, NonNullable<typeof data>["passengers"][number]>();
+    for (const r of data?.passengers ?? []) {
+      if (points.indexOf(pointOf(points, r)!) !== i) continue;
+      const seen = byUser.get(r.userId);
+      byUser.set(r.userId, seen ? { ...seen, seats: seen.seats + r.seats } : r);
+    }
+    return [...byUser.values()];
+  };
   // The point last arrived at stays "next" while the driver waits there; once
   // the wait is over or the car has moved off, the next point takes over.
   const waitOver = lastArrived >= 0 && now - (driverSt?.at ?? 0) > (data?.ride.waitMin ?? 3) * 60_000;
@@ -361,9 +371,19 @@ export default function LiveTripScreen({ route, navigation }: Props) {
       });
     }
     if (coords.length < 2) coords.push(...line);
-    if (coords.length === 1) {
-      mapRef.current?.animateToRegion({ ...coords[0], latitudeDelta: 0.02, longitudeDelta: 0.02 }, 400);
-    } else if (coords.length > 1) {
+    if (coords.length === 0) return;
+    // Points all in one spot (car parked at the pickup, several riders at one
+    // point) would zoom in to street level; keep at least a neighbourhood view.
+    const lats = coords.map((c) => c.latitude);
+    const lngs = coords.map((c) => c.longitude);
+    const spread = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs));
+    if (spread < 0.006) {
+      const center = {
+        latitude: (Math.max(...lats) + Math.min(...lats)) / 2,
+        longitude: (Math.max(...lngs) + Math.min(...lngs)) / 2,
+      };
+      mapRef.current?.animateToRegion({ ...center, latitudeDelta: 0.012, longitudeDelta: 0.012 }, 400);
+    } else {
       mapRef.current?.fitToCoordinates(coords, { edgePadding: EDGE, animated: true });
     }
   }

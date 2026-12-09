@@ -66,6 +66,8 @@ export default function PickupPointPicker({
   const mapRef = useRef<MapView>(null);
   const [center, setCenter] = useState<LatLng>(start);
   const [name, setName] = useState("");
+  // True while the name came from a search pick, so a new pick can replace it.
+  const nameFromSearch = useRef(false);
   const [note, setNote] = useState("");
   const [offsetMin, setOffsetMin] = useState(0);
   // New points start with a time worked out from the route; once the driver
@@ -78,6 +80,7 @@ export default function PickupPointPicker({
     const c = initial ? { latitude: initial.lat, longitude: initial.lng } : start;
     setCenter(c);
     setName(initial?.name ?? "");
+    nameFromSearch.current = false;
     setNote(initial?.note ?? "");
     setOffsetMin(initial?.offsetMin ?? defaultOffsetMin);
     setAutoTime(!initial && !!routeForCheck);
@@ -131,7 +134,10 @@ export default function PickupPointPicker({
                 const c = { latitude: place.lat, longitude: place.lng };
                 setCenter(c);
                 mapRef.current?.animateToRegion({ ...c, ...ZOOMED }, 400);
-                if (!name.trim()) setName(place.name);
+                if (!name.trim() || nameFromSearch.current) {
+                  setName(place.name);
+                  nameFromSearch.current = true;
+                }
               }}
             />
           </View>
@@ -177,6 +183,7 @@ export default function PickupPointPicker({
             value={name}
             onChangeText={(t) => {
               setName(t);
+              nameFromSearch.current = false;
               setError("");
             }}
             placeholder="Jaise: Rajiv Chowk Metro Gate 2"

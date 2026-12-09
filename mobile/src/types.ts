@@ -80,7 +80,7 @@ export interface PickupPoint {
 
 // Who cancelled a ride or booking and why (backend models/cancellation.js).
 export interface Cancellation {
-  by?: "passenger" | "driver" | "admin";
+  by?: "passenger" | "driver" | "admin" | "system";
   reasonCode?: string;
   reasonLabel?: string;
   note?: string;
@@ -89,7 +89,7 @@ export interface Cancellation {
   at?: string;
 }
 
-export type RideStatus = "active" | "full" | "started" | "completed" | "cancelled";
+export type RideStatus = "active" | "full" | "started" | "completed" | "cancelled" | "expired";
 export type ApprovalMode = "auto" | "manual";
 
 export interface Ride {

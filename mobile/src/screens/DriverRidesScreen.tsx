@@ -131,6 +131,7 @@ const STATUS_PILL: Record<string, { label: string; bg: string; fg: string }> = {
   started: { label: "In progress", bg: colors.blueTint, fg: colors.blue },
   completed: { label: "Completed", bg: colors.ink100, fg: colors.ink700 },
   cancelled: { label: "Cancelled", bg: colors.dangerTint, fg: colors.dangerDark },
+  expired: { label: "Expired", bg: colors.ink100, fg: colors.ink500 },
 };
 
 export default function DriverRidesScreen({ navigation }: Props) {
@@ -232,7 +233,10 @@ export default function DriverRidesScreen({ navigation }: Props) {
 
               {item.status === "cancelled" && <CancellationInfo cancellation={item.cancellation} viewer="driver" />}
 
-              {item.status !== "cancelled" && <PickupPlan ride={item} />}
+              {OPEN_RIDE.includes(item.status) && <PickupPlan ride={item} />}
+              {item.status === "expired" && (
+                <Text style={styles.expiredNote}>Kisi passenger ki booking confirm nahi hui, isliye ride apne aap band ho gayi.</Text>
+              )}
 
               {liveTripAvailable(item.departureAt, item.status) && (
                 <TouchableOpacity style={styles.liveBtn} onPress={() => navigation.navigate("LiveTrip", { rideId: item._id })}>
@@ -474,4 +478,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   dimmed: { color: colors.ink500 },
+  expiredNote: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.ink500, marginTop: 10, lineHeight: 18 },
 });

@@ -6,7 +6,7 @@ const { Schema } = mongoose;
 export const cancellationSchema = new Schema(
   {
     // "driver" also covers bookings closed because the driver cancelled the ride.
-    by: { type: String, enum: ["passenger", "driver", "admin"] },
+    by: { type: String, enum: ["passenger", "driver", "admin", "system"] },
     reasonCode: { type: String },
     reasonLabel: { type: String },
     note: { type: String, maxlength: 300 },

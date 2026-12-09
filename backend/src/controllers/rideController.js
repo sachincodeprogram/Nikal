@@ -295,7 +295,7 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
   if (ride.driverId.toString() !== req.user._id.toString()) {
     return res.status(403).json({ message: "Only the driver can update this ride's status" });
   }
-  if (["completed", "cancelled"].includes(ride.status)) {
+  if (["completed", "cancelled", "expired"].includes(ride.status)) {
     return res.status(400).json({ message: `Ride pehle se ${ride.status} hai` });
   }
 

@@ -67,9 +67,11 @@ const rideSchema = new Schema(
     },
     status: {
       type: String,
-      enum: ["active", "full", "started", "completed", "cancelled"],
+      enum: ["active", "full", "started", "completed", "cancelled", "expired"],
       default: "active",
     },
+    // Closed by the expiry sweep (services/rideExpiry.js), not by the driver.
+    closedAutomatically: { type: Boolean, default: false },
     // Set when the driver cancels the ride.
     cancellation: cancellationSchema,
   },

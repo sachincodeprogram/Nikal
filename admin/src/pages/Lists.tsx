@@ -4,7 +4,7 @@ import { Badge, ConfirmDialog, ListState, PageHeader, Pagination, Tabs, useActio
 import { contact, formatDateTime, formatInr, timeAgo } from "../format";
 import { Booking, Cancellation, Payout, Report, Ride } from "../types";
 
-const CANCELLED_BY: Record<string, string> = { passenger: "Passenger", driver: "Driver", admin: "Admin" };
+const CANCELLED_BY: Record<string, string> = { passenger: "Passenger", driver: "Driver", admin: "Admin", system: "Auto" };
 
 // Who cancelled and why, under the status badge.
 function CancelReason({ c }: { c?: Cancellation }) {
@@ -37,6 +37,7 @@ export function Rides() {
           { value: "started", label: "Started" },
           { value: "completed", label: "Completed" },
           { value: "cancelled", label: "Cancelled" },
+          { value: "expired", label: "Expired" },
         ]}
       />
       <ListState loading={loading && !data} error={error} empty={!!data && data.items.length === 0} />

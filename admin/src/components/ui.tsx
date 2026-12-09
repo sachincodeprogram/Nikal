@@ -18,6 +18,7 @@ const TONES: Record<string, string> = {
   full: "info",
   rejected: "bad",
   cancelled: "bad",
+  expired: "neutral",
   banned: "bad",
   dismissed: "neutral",
   unsubmitted: "neutral",

@@ -13,6 +13,7 @@ type Props = {
 
 function whoCancelled(c: Cancellation, viewer: Props["viewer"]) {
   if (c.by === "admin") return "Nikal team ne cancel kiya";
+  if (c.by === "system") return viewer === "driver" ? "Request apne aap band ho gayi" : "Request expire ho gayi";
   if (c.by === viewer) return c.rideCancelled ? "Aapne ride cancel ki" : "Aapne cancel kiya";
   if (c.by === "driver") return c.rideCancelled ? "Driver ne ride cancel kar di" : "Driver ne booking cancel ki";
   return "Passenger ne cancel kiya";

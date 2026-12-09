@@ -79,7 +79,7 @@ export interface Place {
 }
 
 export interface Cancellation {
-  by?: "passenger" | "driver" | "admin";
+  by?: "passenger" | "driver" | "admin" | "system";
   reasonLabel?: string;
   note?: string;
   late?: boolean;
@@ -97,7 +97,7 @@ export interface Ride {
   seatsTotal: number;
   seatsLeft: number;
   pricePerSeat: number;
-  status: "active" | "full" | "started" | "completed" | "cancelled";
+  status: "active" | "full" | "started" | "completed" | "cancelled" | "expired";
   cancellation?: Cancellation;
   createdAt: string;
 }

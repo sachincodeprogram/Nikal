@@ -78,6 +78,28 @@ export function notifyRideCancelled(ride, passengerIds) {
   }
 }
 
+// After a ride is closed as completed: ask each passenger to rate the driver.
+export function notifyRatePrompt(ride, bookings) {
+  for (const b of bookings) {
+    notifyUser(b.passengerId, {
+      title: "Aapki trip kaisi rahi?",
+      body: `${ride.from.name} → ${ride.to.name}. Driver ko rating do, isse doosre passengers ko madad milti hai.`,
+      data: { screen: "MyBookings", rideId: String(ride._id) },
+    });
+  }
+}
+
+// A request the driver never answered closed when the ride did.
+export function notifyRequestExpired(ride, passengerIds) {
+  for (const id of new Set(passengerIds.map(String))) {
+    notifyUser(id, {
+      title: "Booking request expire ho gayi",
+      body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}. Driver ne time par accept nahi ki. Koi payment nahi kata.`,
+      data: { screen: "MyBookings", rideId: String(ride._id) },
+    });
+  }
+}
+
 // Sent automatically from the driver's live position: the driver never
 // taps anything for these.
 export function notifyDriverApproaching({ rideId, recipients, pointName, distanceM }) {

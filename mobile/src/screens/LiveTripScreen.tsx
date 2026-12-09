@@ -252,7 +252,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
 
   const startsAt = data ? new Date(data.window.startsAt).getTime() : 0;
   const endsAt = data ? new Date(data.window.endsAt).getTime() : 0;
-  const rideClosed = data ? ["completed", "cancelled"].includes(data.ride.status) : false;
+  const rideClosed = data ? ["completed", "cancelled", "expired"].includes(data.ride.status) : false;
   const phase: "loading" | "waiting" | "live" | "ended" = !data
     ? "loading"
     : ended || rideClosed || now > endsAt

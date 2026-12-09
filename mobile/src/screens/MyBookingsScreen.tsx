@@ -32,7 +32,7 @@ function when(date?: string) {
 // A booking can be cancelled at any time until its ride is over.
 function canCancel(b: Booking) {
   const ride = b.rideId as Ride | undefined;
-  return CANCELLABLE.includes(b.status) && !!ride && !["completed", "cancelled"].includes(ride.status);
+  return CANCELLABLE.includes(b.status) && !!ride && !["completed", "cancelled", "expired"].includes(ride.status);
 }
 
 export default function MyBookingsScreen({ navigation }: Props) {

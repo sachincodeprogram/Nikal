@@ -152,7 +152,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   }
 
   const ride = await Ride.findById(booking.rideId);
-  if (ride && ["completed", "cancelled"].includes(ride.status)) {
+  if (ride && ["completed", "cancelled", "expired"].includes(ride.status)) {
     return res.status(400).json({ message: `Ride pehle se ${ride.status} hai` });
   }
 

@@ -18,6 +18,7 @@ import reportRoutes from "./src/routes/reportRoutes.js";
 import adminRoutes from "./src/routes/adminRoutes.js";
 import { notFound, errorHandler } from "./src/middleware/errorHandler.js";
 import { initSockets } from "./src/sockets/index.js";
+import { startRideExpiry } from "./src/services/rideExpiry.js";
 
 const app = express();
 
@@ -54,6 +55,7 @@ const start = async () => {
   await connectDB();
   const httpServer = http.createServer(app);
   initSockets(httpServer);
+  startRideExpiry();
   httpServer.listen(port, () => console.log(`Nikal backend listening on :${port}`));
 };
 

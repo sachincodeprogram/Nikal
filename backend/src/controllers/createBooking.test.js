@@ -12,13 +12,29 @@ const pin = (id, name, km) => ({ _id: id, name, offsetMin: 0, loc: geo(along(km)
 
 let ride;
 let created;
+let openBooking;
 jest.unstable_mockModule("../models/Ride.js", () => ({
-  default: { findById: async () => ride },
+  default: {
+    findById: async () => ride,
+    // Mimics the conditional update: only when enough seats are free.
+    findOneAndUpdate: async (q, u) => {
+      if (ride.status !== "active" || ride.seatsLeft < q.seatsLeft.$gte) return null;
+      ride.seatsLeft += u.$inc.seatsLeft;
+      return { ...ride };
+    },
+    updateOne: async (q, u) => {
+      if (u.$set?.status === "full" && ride.seatsLeft <= 0) ride.status = "full";
+      if (u.$inc) ride.seatsLeft += u.$inc.seatsLeft;
+    },
+  },
   MAX_PICKUP_OFFSET_MIN: 240,
   MAX_PICKUP_POINTS: 5,
 }));
 jest.unstable_mockModule("../models/Booking.js", () => ({
-  default: { create: async (doc) => (created = { _id: "bk", ...doc }) },
+  default: {
+    create: async (doc) => (created = { _id: "bk", ...doc }),
+    findOne: async () => openBooking,
+  },
 }));
 jest.unstable_mockModule("../models/User.js", () => ({ default: {} }));
 jest.unstable_mockModule("../services/payments.js", () => ({ refundPayment: async () => {} }));
@@ -50,6 +66,7 @@ function call(body) {
 
 beforeEach(() => {
   created = null;
+  openBooking = null;
   ride = {
     _id: "ride",
     driverId: "driver",
@@ -105,5 +122,28 @@ test("unknown drop pin is refused", async () => {
 
 test("no drop at all is refused", async () => {
   const r = await call({ ...base });
+  expect(r.code).toBe(400);
+});
+
+test("a passenger can't book the same ride twice", async () => {
+  openBooking = { _id: "old", status: "confirmed" };
+  const r = await call({ ...base, dropPointId: "end" });
+  expect(r.code).toBe(409);
+  expect(r.body.bookingId).toBe("old");
+  expect(created).toBeNull();
+});
+
+test("auto-confirm takes the seats and marks the ride full at zero", async () => {
+  ride.approval = "auto";
+  ride.seatsLeft = 2;
+  const r = await call({ ...base, seats: 2, dropPointId: "end" });
+  expect(r.code).toBe(201);
+  expect(created.status).toBe("confirmed");
+  expect(ride.seatsLeft).toBe(0);
+  expect(ride.status).toBe("full");
+});
+
+test("seats must be a whole number", async () => {
+  const r = await call({ ...base, seats: 1.5, dropPointId: "end" });
   expect(r.code).toBe(400);
 });

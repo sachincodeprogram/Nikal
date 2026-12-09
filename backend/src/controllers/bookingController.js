@@ -12,6 +12,27 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 const APPROVAL_STATUSES = ["confirmed", "rejected"];
 const CLOSED_STATUSES = ["cancelled", "rejected", "completed"];
 
+// Takes seats off a ride in one step, only if they are still free, so two
+// passengers booking at the same moment cannot both get the last seat.
+// Returns the updated ride, or null when the seats are gone.
+async function takeSeats(rideId, seats, statuses = ["active"]) {
+  const ride = await Ride.findOneAndUpdate(
+    { _id: rideId, status: { $in: statuses }, seatsLeft: { $gte: seats } },
+    { $inc: { seatsLeft: -seats } },
+    { new: true }
+  );
+  if (ride && ride.seatsLeft <= 0) {
+    await Ride.updateOne({ _id: rideId, seatsLeft: { $lte: 0 }, status: "active" }, { $set: { status: "full" } });
+    ride.status = "full";
+  }
+  return ride;
+}
+
+async function giveSeatsBack(rideId, seats) {
+  await Ride.updateOne({ _id: rideId }, { $inc: { seatsLeft: seats } });
+  await Ride.updateOne({ _id: rideId, status: "full", seatsLeft: { $gt: 0 } }, { $set: { status: "active" } });
+}
+
 function toGeoStop({ name, lat, lng }) {
   return { name, loc: { type: "Point", coordinates: [lng, lat] } };
 }
@@ -27,7 +48,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       .status(400)
       .json({ message: "rideId, seats, pickup {lat,lng} and dropPointId or drop {lat,lng} are required" });
   }
-  if (seats < 1) return res.status(400).json({ message: "seats must be at least 1" });
+  if (!Number.isInteger(seats) || seats < 1) return res.status(400).json({ message: "seats must be a whole number, at least 1" });
   // Off by default while the app is new; set REQUIRE_KYC_FOR_BOOKING=true to
   // let only KYC-verified passengers book.
   if (process.env.REQUIRE_KYC_FOR_BOOKING === "true" && req.user.kyc?.status !== "verified") {
@@ -44,6 +65,22 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
   if (ride.seatsLeft < seats) {
     return res.status(400).json({ message: "Not enough seats left" });
+  }
+  // One open booking per passenger per ride: a double tap or a second try
+  // must not book (and charge) twice.
+  const open = await Booking.findOne({
+    rideId: ride._id,
+    passengerId: req.user._id,
+    status: { $in: ["pending", "confirmed"] },
+  });
+  if (open) {
+    return res.status(409).json({
+      message:
+        open.status === "pending"
+          ? "Is ride ke liye aapki request pehle se bheji hui hai. Driver ke jawab ka intezaar karo."
+          : "Aap is ride me pehle se booked ho. My Bookings me dekho.",
+      bookingId: open._id,
+    });
   }
 
   // Passengers board only at one of the driver's pickup points, never at an
@@ -69,8 +106,15 @@ export const createBooking = asyncHandler(async (req, res) => {
   }
 
   const autoConfirm = ride.approval === "auto";
+  let rideNow = ride;
+  if (autoConfirm) {
+    rideNow = await takeSeats(ride._id, seats);
+    if (!rideNow) return res.status(409).json({ message: "Itni seats ab khaali nahi hain. Kisi ne abhi book kar li." });
+  }
 
-  const booking = await Booking.create({
+  let booking;
+  try {
+    booking = await Booking.create({
     rideId: ride._id,
     passengerId: req.user._id,
     driverId: ride.driverId,
@@ -81,16 +125,14 @@ export const createBooking = asyncHandler(async (req, res) => {
     dropPointId: dropChoice.dropPointId,
     amount: match.passengerFare * seats,
     status: autoConfirm ? "confirmed" : "pending",
-  });
-
-  if (autoConfirm) {
-    ride.seatsLeft -= seats;
-    if (ride.seatsLeft <= 0) ride.status = "full";
-    await ride.save();
+    });
+  } catch (err) {
+    if (autoConfirm) await giveSeatsBack(ride._id, seats);
+    throw err;
   }
 
   if (autoConfirm) refreshTripPlan(ride._id);
-  notifyNewBooking(ride, booking, req.user.name);
+  notifyNewBooking(rideNow, booking, req.user.name);
   res.status(201).json(booking);
 });
 
@@ -126,14 +168,12 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: `Booking is already ${booking.status}` });
   }
 
-  const ride = await Ride.findById(booking.rideId);
+  let ride = await Ride.findById(booking.rideId);
   if (status === "confirmed") {
-    if (!ride || ride.seatsLeft < booking.seats) {
-      return res.status(400).json({ message: "Not enough seats left to confirm this booking" });
+    ride = await takeSeats(booking.rideId, booking.seats, ["active", "started"]);
+    if (!ride) {
+      return res.status(400).json({ message: "Itni seats khaali nahi hain, yeh request confirm nahi ho sakti." });
     }
-    ride.seatsLeft -= booking.seats;
-    if (ride.seatsLeft <= 0) ride.status = "full";
-    await ride.save();
   }
 
   booking.status = status;

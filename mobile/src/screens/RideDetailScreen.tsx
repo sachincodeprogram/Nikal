@@ -49,7 +49,7 @@ function dropSub(d: RideStop, departureAt: string) {
   return `Driver ka point · lagbhag ${formatTime(pickupTime(departureAt, d.offsetMin ?? 0))}`;
 }
 
-export default function RideDetailScreen({ route }: Props) {
+export default function RideDetailScreen({ route, navigation }: Props) {
   const { rideId, preferPickupId, dropTo } = route.params;
   const insets = useSafeAreaInsets();
   const [ride, setRide] = useState<Ride | null>(null);
@@ -114,7 +114,15 @@ export default function RideDetailScreen({ route }: Props) {
           "Driver aane se pehle aur pahunchte hi app notification bhejega, call karne ki zaroorat nahi."
       );
     } catch (err: any) {
-      Alert.alert("Booking failed", err?.response?.data?.message ?? err.message);
+      const data = err?.response?.data;
+      if (err?.response?.status === 409 && data?.bookingId) {
+        Alert.alert("Pehle se booked", data.message, [
+          { text: "Theek hai", style: "cancel" },
+          { text: "My Bookings", onPress: () => navigation.navigate("MyBookings") },
+        ]);
+      } else {
+        Alert.alert("Booking nahi hui", data?.message ?? err.message);
+      }
     } finally {
       setBooking(false);
     }

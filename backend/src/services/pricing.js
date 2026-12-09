@@ -87,8 +87,11 @@ export function maxPriceFor(distanceKm, p = current) {
 export function suggestPricePerSeat(distanceKm, p = current) {
   const recommended = Math.max(p.minFare, roundTo(distanceKm * p.ratePerKm, ROUND_TO));
   const min = roundTo(recommended * (1 - p.rangePct / 100), ROUND_TO);
-  const max = roundTo(recommended * (1 + p.rangePct / 100), ROUND_TO);
-  return { distanceKm: Math.round(distanceKm * 10) / 10, recommended, min, max, cap: maxPriceFor(distanceKm, p) };
+  const cap = maxPriceFor(distanceKm, p);
+  // The fair band never reaches past the admin's limit.
+  const band = roundTo(recommended * (1 + p.rangePct / 100), ROUND_TO);
+  const max = cap != null ? Math.min(band, cap) : band;
+  return { distanceKm: Math.round(distanceKm * 10) / 10, recommended, min, max, cap };
 }
 
 // How a ride's price compares: low / good / high, or over_cap (above the

@@ -1332,3 +1332,186 @@ textarea {
   gap: 8px;
   margin-bottom: 12px;
 }
+.pricing-field.changed .pricing-input input {
+  border-color: #e0b54a;
+  background: var(--warn-tint);
+}
+.pricing-field.has-error .pricing-input input {
+  border-color: var(--bad);
+}
+.field-error {
+  color: var(--bad);
+  font-weight: 600;
+}
+.tile-unit {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-500);
+  margin-left: 4px;
+  letter-spacing: 0;
+}
+.tile-warn {
+  border-color: #f0d69a;
+  background: linear-gradient(180deg, var(--warn-tint), var(--surface) 70%);
+}
+.dot-warn {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d99a00;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.price-table td {
+  vertical-align: middle;
+}
+.price-big {
+  font-size: 15px;
+  font-weight: 800;
+}
+.edited-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--info);
+  font-weight: 600;
+}
+.meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.meter {
+  position: relative;
+  height: 8px;
+  width: 180px;
+  flex: none;
+  border-radius: 4px;
+  background: #eef1f0;
+  margin: 8px 0 6px;
+}
+.meter-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  background: #bfe5d4;
+}
+.meter-tick {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 14px;
+  margin-left: -1px;
+  background: var(--good);
+  border-radius: 1px;
+}
+.meter-cap {
+  background: var(--bad);
+}
+.meter-dot {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+  box-shadow: 0 1px 3px rgba(15, 31, 28, 0.3);
+}
+.meter-dot-good {
+  background: var(--good);
+}
+.meter-dot-warn {
+  background: #d99a00;
+}
+.meter-dot-info {
+  background: var(--info);
+}
+.meter-dot-bad {
+  background: var(--bad);
+}
+.health {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  min-width: 200px;
+}
+.health-bar {
+  display: flex;
+  width: 200px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  gap: 2px;
+  background: #eef1f0;
+}
+.health-good {
+  background: var(--good);
+}
+.health-info {
+  background: var(--info);
+}
+.health-warn {
+  background: #d99a00;
+}
+.health-bad {
+  background: var(--bad);
+}
+.example-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.example {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.example-km {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-500);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.example-price {
+  font-size: 19px;
+  font-weight: 800;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.price-compare {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  margin: 12px 0 4px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+.price-compare > div {
+  display: flex;
+  flex-direction: column;
+}
+.price-compare strong {
+  font-size: 20px;
+}
+.impact-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--ink-700);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.dialog .meter {
+  width: 100%;
+  margin: 14px 0 8px;
+}

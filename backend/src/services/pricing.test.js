@@ -49,3 +49,11 @@ describe("validatePricing", () => {
     expect(validatePricing(PRICING_DEFAULTS, PRICING_DEFAULTS).error).toBeUndefined();
   });
 });
+
+describe("fair band and the limit", () => {
+  it("the band's top never passes the limit", () => {
+    const s = suggestPricePerSeat(10, { ...P, maxRatePerKm: 5 });
+    expect(s.cap).toBe(50);
+    expect(s.max).toBe(50);
+  });
+});

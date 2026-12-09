@@ -139,6 +139,7 @@ export interface RideStops {
   drops: RideStop[];
   fares: Record<string, Record<string, number>>;
   totalKm?: number;
+  searchKey?: string | null;
 }
 
 export interface Booking {

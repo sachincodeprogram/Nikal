@@ -2,7 +2,8 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect } from "@react-navigation/native";
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   CarIcon,
   DashboardIcon,
@@ -71,12 +72,18 @@ export default function HomeScreen({ navigation }: Props) {
     MyBookings: unread.asPassenger,
   };
   useFocusEffect(unread.refresh);
+  const insets = useSafeAreaInsets();
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 16, 56), paddingBottom: insets.bottom + 32 }]}
+    >
       <View style={styles.header}>
-        <View>
-          <Text style={styles.greeting}>Namaste, {user?.name ?? "Rider"}</Text>
+        <View style={styles.headerText}>
+          <Text style={styles.greeting} numberOfLines={2}>
+            Namaste, {user?.name ?? "Rider"}
+          </Text>
           <Text style={styles.subGreeting}>Kahan jaana hai aaj?</Text>
         </View>
         <View style={styles.avatar}>
@@ -125,18 +132,20 @@ export default function HomeScreen({ navigation }: Props) {
         <LogOutIcon size={15} color={colors.danger} />
         <Text style={styles.logoutText}>Logout</Text>
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg, paddingTop: 56 },
+  screen: { flex: 1, backgroundColor: colors.bg },
+  container: { flexGrow: 1 },
   header: {
     paddingHorizontal: spacing.xl,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
+  headerText: { flex: 1, marginRight: spacing.md },
   greeting: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.ink900, letterSpacing: -0.3 },
   subGreeting: { fontFamily: fonts.semibold, fontSize: 13, color: colors.ink500, marginTop: 3 },
   avatar: {
@@ -211,6 +220,9 @@ const styles = StyleSheet.create({
   cardSub: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500 },
   logout: {
     marginTop: spacing.xxl,
+    alignSelf: "center",
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

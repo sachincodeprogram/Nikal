@@ -92,3 +92,22 @@ describe("rideStops distances", () => {
     expect(drops.find((d) => d.key === "end").alongKm).toBeCloseTo(40, 0);
   });
 });
+
+describe("rideStops searchKey", () => {
+  it("a search at one of the pins points to that pin", () => {
+    const { searchKey, drops } = rideStops(buildRide(), { ...along(30), name: "Mall area" });
+    expect(searchKey).toBe("p3");
+    expect(drops.some((d) => d.key === "search")).toBe(false);
+  });
+  it("a search at the destination points to the end", () => {
+    expect(rideStops(buildRide(), { ...along(40), name: "Dest" }).searchKey).toBe("end");
+  });
+  it("a search elsewhere on the route is its own stop", () => {
+    const { searchKey, drops } = rideStops(buildRide(), { ...along(20), name: "Midway" });
+    expect(searchKey).toBe("search");
+    expect(drops.find((d) => d.key === "search").name).toBe("Midway");
+  });
+  it("no search, no key", () => {
+    expect(rideStops(buildRide()).searchKey).toBeNull();
+  });
+});

@@ -120,6 +120,7 @@ export function choosePickupPoint(ride, pickupPointId, pickup) {
 //   drops:   [{ key, kind: "point" | "search" | "end", _id?, name, offsetMin?, lat, lng, alongKm }],
 //   fares:   { [pickupKey]: { [dropKey]: fare } }   (only pairs that work)
 //   totalKm: length of the whole route
+//   searchKey: the drop matching the searched place, or null
 // Pickups and drops carry alongKm: how far along the route they are.
 // }
 // Pickup keys: point id, or "start" for rides from before pickup points.
@@ -142,13 +143,18 @@ export function rideStops(ride, searchDrop) {
   const drops = pins.map((p) => ({ key: p._id, kind: "point", ...p }));
   const end = lngLatOf(ride.to);
   drops.push({ key: "end", kind: "end", name: ride.to.name, ...end });
-  if (
-    searchDrop &&
-    Number.isFinite(searchDrop.lat) &&
-    Number.isFinite(searchDrop.lng) &&
-    haversineMeters(searchDrop, end) > 300 && // not just the destination again
-    drops.every((d) => haversineMeters(searchDrop, d) > 150) // nor one of the pins
-  ) {
+  // searchKey: the drop that stands for the place they searched for. A
+  // searched place at the destination or at one of the pins is that stop,
+  // not a new one, so the app pre-selects it (and its fare).
+  let searchKey = null;
+  const hasSearch = searchDrop && Number.isFinite(searchDrop.lat) && Number.isFinite(searchDrop.lng);
+  if (hasSearch) {
+    const samePin = drops.find((d) => d.kind === "point" && haversineMeters(searchDrop, d) <= 150);
+    if (haversineMeters(searchDrop, end) <= 300) searchKey = "end";
+    else if (samePin) searchKey = samePin.key;
+  }
+  if (hasSearch && !searchKey) {
+    searchKey = "search";
     drops.push({
       key: "search",
       kind: "search",
@@ -174,7 +180,8 @@ export function rideStops(ride, searchDrop) {
   const reachable = new Set(Object.values(fares).flatMap((f) => Object.keys(f)));
   // totalKm: the whole route, so the app can show what share a passenger rides.
   const totalKm = Math.round(length(line, { units: "kilometers" }) * 10) / 10;
-  return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares, totalKm };
+  if (searchKey && !reachable.has(searchKey)) searchKey = null;
+  return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares, totalKm, searchKey };
 }
 
 // The drop a booking uses, from what the app sent: one of the ride's pins,

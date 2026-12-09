@@ -43,6 +43,9 @@ export default function LoginScreen() {
     setGoogleLoading(true);
     try {
       await GoogleSignin.hasPlayServices();
+      // Forget the last Google account so the account picker always shows:
+      // after a logout the user may want to sign in with a different one.
+      await GoogleSignin.signOut().catch(() => {});
       const result = await GoogleSignin.signIn();
       const googleIdToken = result.data?.idToken;
       if (!googleIdToken) throw new Error("Google se idToken nahi mila");

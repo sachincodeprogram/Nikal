@@ -207,8 +207,22 @@ export default function PublishRideScreen({ navigation }: Props) {
     setSubmitting(false);
 
     if (successCount === selectedDates.length) {
-      const msg = successCount > 1 ? `${successCount} rides published!` : "Ride published!";
-      Alert.alert(msg, "", [{ text: "OK", onPress: () => navigation.navigate("Home") }]);
+      const msg = successCount > 1 ? `${successCount} rides publish ho gayi` : "Ride publish ho gayi";
+      const when = selectedDates
+        .map((d) => departureFor(d, hour, minute).toLocaleDateString([], { day: "numeric", month: "short" }))
+        .join(", ");
+      const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      Alert.alert(
+        msg,
+        `${from.name} → ${to.name}\n${when} · ${time}\n${seatsTotal} seat · ₹${pricePerSeat} / seat · ${pickupPoints.length} pickup point\n\n` +
+          (autoConfirm
+            ? "Passengers ki booking turant confirm hogi, aapko notification aayega."
+            : "Har request par aapko notification aayega, My Published Rides me approve karna."),
+        [
+          { text: "Home", onPress: () => navigation.navigate("Home") },
+          { text: "Meri rides dekho", onPress: () => navigation.navigate("DriverRides") },
+        ]
+      );
     } else if (successCount > 0) {
       Alert.alert(
         "Kuch rides publish nahi ho payi",

@@ -4,7 +4,10 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { GoogleSignin } from "@react-native-google-signin/google-signin";
+import { signOut } from "firebase/auth";
 import { api, loadStoredToken, setAuthToken } from "../api/client";
+import { auth } from "../config/firebase";
 import { User } from "../types";
 import { registerForPush, unregisterPush } from "../utils/push";
 
@@ -75,6 +78,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await unregisterPush();
     await setAuthToken(null);
     setUser(null);
+    // End the Google and Firebase sessions too, so the next login can pick
+    // another account.
+    await GoogleSignin.signOut().catch(() => {});
+    await signOut(auth).catch(() => {});
   }
 
   async function refreshMe() {

@@ -69,7 +69,8 @@ export default function RideDetailScreen({ route, navigation }: Props) {
       if (pickKey) setSelectedKey(pickKey);
       // Get off where they searched for if the ride passes it, else at the end.
       const st = stopsOf(data);
-      const wanted = st.drops.some((d) => d.key === "search") ? "search" : "end";
+      // searchKey (newer server) also covers a search that is one of the pins.
+      const wanted = st.searchKey ?? (st.drops.some((d) => d.key === "search") ? "search" : "end");
       if (!pickKey || st.fares[pickKey]?.[wanted] != null) setDropKey(wanted);
     });
   }, [rideId]);

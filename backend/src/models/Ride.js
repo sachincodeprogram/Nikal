@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { cancellationSchema } from "./cancellation.js";
 
 const { Schema } = mongoose;
 
@@ -69,6 +70,8 @@ const rideSchema = new Schema(
       enum: ["active", "full", "started", "completed", "cancelled"],
       default: "active",
     },
+    // Set when the driver cancels the ride.
+    cancellation: cancellationSchema,
   },
   { timestamps: true }
 );

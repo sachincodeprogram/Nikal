@@ -78,6 +78,17 @@ export interface PickupPoint {
   fare?: number;
 }
 
+// Who cancelled a ride or booking and why (backend models/cancellation.js).
+export interface Cancellation {
+  by?: "passenger" | "driver" | "admin";
+  reasonCode?: string;
+  reasonLabel?: string;
+  note?: string;
+  late?: boolean;
+  rideCancelled?: boolean; // the booking closed because the whole ride was cancelled
+  at?: string;
+}
+
 export type RideStatus = "active" | "full" | "started" | "completed" | "cancelled";
 export type ApprovalMode = "auto" | "manual";
 
@@ -96,6 +107,7 @@ export interface Ride {
   pricePerSeat: number;
   approval: ApprovalMode;
   status: RideStatus;
+  cancellation?: Cancellation;
   // present only on /rides/search results
   passengerFare?: number;
   nearestPickup?: { _id: string | null; name: string; offsetMin: number; distanceM: number; fare: number | null };
@@ -116,6 +128,7 @@ export interface Booking {
   status: BookingStatus;
   pickup?: GeoPlace;
   pickupPointId?: string;
+  cancellation?: Cancellation;
 }
 
 export interface Message {

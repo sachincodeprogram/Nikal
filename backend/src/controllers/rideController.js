@@ -5,6 +5,7 @@ import Vehicle from "../models/Vehicle.js";
 import { fetchRoute } from "../services/directions.js";
 import { suggestPricePerSeat } from "../services/pricing.js";
 import { refundPayment } from "../services/payments.js";
+import { isLateCancel, parseCancellation } from "../services/cancellation.js";
 import { buildPickupPoints, nearestPickupPoint, withPickupFares } from "../services/pickupPoints.js";
 import { endLiveTrip, isLive, liveAccess, liveWindow, snapshotFor } from "../services/liveTrip.js";
 import { notifyRideCancelled } from "../services/tripNotifications.js";
@@ -295,7 +296,22 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: "Only the driver can update this ride's status" });
   }
   if (["completed", "cancelled"].includes(ride.status)) {
-    return res.status(400).json({ message: `Ride is already ${ride.status}` });
+    return res.status(400).json({ message: `Ride pehle se ${ride.status} hai` });
+  }
+
+  // Cancelling (allowed at any time until the ride ends) needs a reason.
+  let cancellation;
+  if (status === "cancelled") {
+    if (req.body.reasonCode === undefined) {
+      // App builds up to versionCode 6 send no reason at all. Let them still
+      // cancel; remove once those builds are gone from the Play Store.
+      cancellation = { by: "driver", reasonCode: "not_given", reasonLabel: "Wajah nahi batayi", late: isLateCancel(ride.departureAt), at: new Date() };
+    } else {
+      const parsed = parseCancellation(req.body, "ride", { departureAt: ride.departureAt });
+      if (parsed.error) return res.status(400).json({ message: parsed.error });
+      cancellation = { ...parsed.cancellation, by: "driver" };
+    }
+    ride.cancellation = cancellation;
   }
 
   ride.status = status;
@@ -307,6 +323,7 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
     for (const booking of bookings) {
       const wasConfirmed = booking.status === "confirmed";
       booking.status = "cancelled";
+      booking.cancellation = { ...cancellation, rideCancelled: true };
       await booking.save();
       if (wasConfirmed) await refundPayment(booking.paymentId);
     }

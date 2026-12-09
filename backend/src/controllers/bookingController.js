@@ -1,5 +1,7 @@
 import Booking from "../models/Booking.js";
 import Ride from "../models/Ride.js";
+import User from "../models/User.js";
+import { parseCancellation } from "../services/cancellation.js";
 import { refundPayment } from "../services/payments.js";
 import { forgetPassenger, refreshTripPlan } from "../services/liveTrip.js";
 import { choosePickupPoint } from "../services/pickupPoints.js";
@@ -133,8 +135,9 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   res.json(booking);
 });
 
-// Passenger or driver cancels a pending/confirmed booking. Confirmed
-// bookings free their seat back up on the ride and trigger a refund.
+// Passenger or driver cancels a pending/confirmed booking, at any time before
+// the ride ends, with a reason (body: { reasonCode, note? }). Confirmed
+// bookings free their seats on the ride and trigger a refund.
 export const cancelBooking = asyncHandler(async (req, res) => {
   const booking = await Booking.findById(req.params.id);
   if (!booking) return res.status(404).json({ message: "Booking not found" });
@@ -145,25 +148,49 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     return res.status(403).json({ message: "Not authorized to cancel this booking" });
   }
   if (CLOSED_STATUSES.includes(booking.status)) {
-    return res.status(400).json({ message: `Booking is already ${booking.status}` });
+    return res.status(400).json({ message: `Booking pehle se ${booking.status} hai` });
   }
-
-  const wasConfirmed = booking.status === "confirmed";
-  booking.status = "cancelled";
-  await booking.save();
 
   const ride = await Ride.findById(booking.rideId);
-  if (ride) notifyBookingCancelled(ride, booking, isDriver);
-
-  if (wasConfirmed) {
-    if (ride) {
-      ride.seatsLeft += booking.seats;
-      if (ride.status === "full") ride.status = "active";
-      await ride.save();
-    }
-    await refundPayment(booking.paymentId);
-    await forgetPassenger(booking.rideId, booking.passengerId);
+  if (ride && ["completed", "cancelled"].includes(ride.status)) {
+    return res.status(400).json({ message: `Ride pehle se ${ride.status} hai` });
   }
 
-  res.json(booking);
+  // A driver who is also the passenger (own test booking) cancels as passenger.
+  const by = isPassenger ? "passenger" : "driver";
+  const { cancellation, error } = parseCancellation(req.body, by === "passenger" ? "passenger" : "driverBooking", {
+    departureAt: ride?.departureAt ?? new Date(),
+  });
+  if (error) return res.status(400).json({ message: error });
+
+  // Only one cancel can win, even if both sides tap at the same moment.
+  const before = await Booking.findOneAndUpdate(
+    { _id: booking._id, status: { $in: ["pending", "confirmed"] } },
+    { status: "cancelled", cancellation: { ...cancellation, by } },
+    { new: false }
+  );
+  if (!before) return res.status(409).json({ message: "Booking pehle hi band ho chuki hai" });
+
+  const wasConfirmed = before.status === "confirmed";
+  if (wasConfirmed) {
+    if (ride) {
+      const updated = await Ride.findByIdAndUpdate(ride._id, { $inc: { seatsLeft: before.seats } }, { new: true });
+      if (updated?.status === "full" && updated.seatsLeft > 0) {
+        await Ride.updateOne({ _id: ride._id, status: "full" }, { status: "active" });
+      }
+    }
+    await refundPayment(before.paymentId);
+    await forgetPassenger(before.rideId, before.passengerId);
+  }
+
+  const saved = await Booking.findById(booking._id);
+  if (ride) {
+    const passenger = by === "passenger" ? await User.findById(saved.passengerId).select("name").lean() : null;
+    notifyBookingCancelled(ride, saved, by === "driver", {
+      passengerName: passenger?.name,
+      refunded: wasConfirmed && !!saved.paymentId,
+    });
+  }
+
+  res.json(saved);
 });

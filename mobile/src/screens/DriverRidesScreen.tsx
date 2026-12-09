@@ -12,6 +12,8 @@ import {
 import { api } from "../api/client";
 import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, XIcon } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
+import CancelSheet, { CancelPayload } from "../components/CancelSheet";
+import CancellationInfo from "../components/CancellationInfo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Booking, PickupPoint, Ride, User } from "../types";
@@ -30,6 +32,15 @@ import {
 type Props = NativeStackScreenProps<RootStackParamList, "DriverRides">;
 
 type RideWithBookings = Ride & { bookings: Booking[] };
+type CancelTarget = { ride: RideWithBookings; booking?: Booking };
+
+function when(date: string) {
+  return new Date(date).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+function seatsText(n: number) {
+  return `${n} seat${n === 1 ? "" : "s"}`;
+}
 
 const OPEN_RIDE = ["active", "full", "started"];
 
@@ -125,6 +136,7 @@ const STATUS_PILL: Record<string, { label: string; bg: string; fg: string }> = {
 export default function DriverRidesScreen({ navigation }: Props) {
   const [rides, setRides] = useState<RideWithBookings[]>([]);
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
 
   const load = useCallback(() => {
     api.get("/rides/mine").then(({ data }) => setRides(data));
@@ -141,18 +153,38 @@ export default function DriverRidesScreen({ navigation }: Props) {
     }
   }
 
-  async function cancelRide(rideId: string) {
-    Alert.alert("Ride cancel karein?", "Sabhi confirmed bookings bhi cancel ho jayengi.", [
-      { text: "Nahi" },
-      {
-        text: "Haan, cancel karo",
-        style: "destructive",
-        onPress: async () => {
-          await api.patch(`/rides/${rideId}/status`, { status: "cancelled" });
-          load();
-        },
-      },
-    ]);
+  async function confirmCancel(payload: CancelPayload) {
+    if (!cancelTarget) return;
+    if (cancelTarget.booking) {
+      await api.patch(`/bookings/${cancelTarget.booking._id}/cancel`, payload);
+    } else {
+      await api.patch(`/rides/${cancelTarget.ride._id}/status`, { status: "cancelled", ...payload });
+    }
+    setCancelTarget(null);
+    load();
+  }
+
+  // What the driver is told will happen, in plain words.
+  function cancelImpacts(t: CancelTarget): string[] {
+    if (t.booking) {
+      const name = (t.booking.passengerId as User)?.name ?? "Passenger";
+      return [
+        `${name} ko turant notification jayega, wajah ke saath.`,
+        `${seatsText(t.booking.seats)} wapas khul jayegi aur doosre passengers book kar sakenge.`,
+        "Passenger ka payment hua tha to refund ho jayega.",
+      ];
+    }
+    const open = (t.ride.bookings ?? []).filter((b) => b.status === "confirmed" || b.status === "pending");
+    const confirmed = open.filter((b) => b.status === "confirmed");
+    const lines = [
+      confirmed.length
+        ? `${confirmed.length} confirmed passenger${confirmed.length === 1 ? "" : "s"} ko turant notification jayega, wajah ke saath.`
+        : "Abhi koi confirmed passenger nahi hai.",
+    ];
+    if (confirmed.length) lines.push("Unka payment hua tha to refund ho jayega.");
+    if (open.length > confirmed.length) lines.push("Pending booking requests bhi band ho jayengi.");
+    lines.push("Ride search me dikhna band ho jayegi. Yeh wapas nahi hoga.");
+    return lines;
   }
 
   if (rides.length === 0) {
@@ -192,13 +224,15 @@ export default function DriverRidesScreen({ navigation }: Props) {
               <View style={styles.metaRow}>
                 <ClockIcon size={13} color={colors.ink400} />
                 <Text style={styles.metaText}>
-                  {new Date(item.departureAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                  {when(item.departureAt)}
                   {"  ·  "}
                   {item.seatsLeft} seats khaali
                 </Text>
               </View>
 
-              <PickupPlan ride={item} />
+              {item.status === "cancelled" && <CancellationInfo cancellation={item.cancellation} viewer="driver" />}
+
+              {item.status !== "cancelled" && <PickupPlan ride={item} />}
 
               {liveTripAvailable(item.departureAt, item.status) && (
                 <TouchableOpacity style={styles.liveBtn} onPress={() => navigation.navigate("LiveTrip", { rideId: item._id })}>
@@ -262,6 +296,16 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           <TouchableOpacity style={styles.iconBtn} onPress={() => setActionsFor(b)} hitSlop={6}>
                             <DotsIcon size={16} color={colors.ink400} />
                           </TouchableOpacity>
+                          {OPEN_RIDE.includes(item.status) && (
+                            <TouchableOpacity
+                              style={styles.removeBtn}
+                              onPress={() => setCancelTarget({ ride: item, booking: b })}
+                              hitSlop={6}
+                              accessibilityLabel={`${passenger?.name ?? "Passenger"} ki booking cancel karo`}
+                            >
+                              <XIcon size={11} color={colors.dangerDark} />
+                            </TouchableOpacity>
+                          )}
                         </View>
                       </View>
                     );
@@ -269,18 +313,63 @@ export default function DriverRidesScreen({ navigation }: Props) {
                 </>
               )}
 
-              {item.status === "active" && (
+              {(() => {
+                // Bookings cancelled one by one (not by cancelling the ride), with why.
+                const dropped = (item.bookings ?? []).filter((b) => b.status === "cancelled" && !b.cancellation?.rideCancelled);
+                if (dropped.length === 0) return null;
+                return (
+                  <>
+                    <View style={styles.hr} />
+                    <Text style={styles.sectionLabel}>Cancelled bookings</Text>
+                    {dropped.map((b) => (
+                      <View key={b._id} style={styles.requestRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.requestName, styles.dimmed]} numberOfLines={1}>
+                            {(b.passengerId as User)?.name ?? "Passenger"} · {seatsText(b.seats)}
+                          </Text>
+                          {b.cancellation?.reasonLabel ? (
+                            <CancellationInfo cancellation={b.cancellation} viewer="driver" compact />
+                          ) : (
+                            <Text style={styles.requestAmount}>Cancelled</Text>
+                          )}
+                        </View>
+                      </View>
+                    ))}
+                  </>
+                );
+              })()}
+
+              {OPEN_RIDE.includes(item.status) && (
                 <>
                   <View style={styles.hr} />
-                  <TouchableOpacity style={styles.cancelRow} onPress={() => cancelRide(item._id)}>
+                  <TouchableOpacity style={styles.cancelRow} onPress={() => setCancelTarget({ ride: item })}>
                     <XIcon size={13} color={colors.danger} />
-                    <Text style={styles.cancelText}>Cancel Ride</Text>
+                    <Text style={styles.cancelText}>{item.status === "started" ? "Trip cancel karo" : "Ride cancel karo"}</Text>
                   </TouchableOpacity>
                 </>
               )}
             </View>
           );
         }}
+      />
+
+      <CancelSheet
+        visible={!!cancelTarget}
+        kind={cancelTarget?.booking ? "driverBooking" : "ride"}
+        title={
+          cancelTarget?.booking
+            ? `${(cancelTarget.booking.passengerId as User)?.name ?? "Passenger"} ki booking cancel karo`
+            : cancelTarget?.ride.status === "started"
+            ? "Trip cancel karo"
+            : "Ride cancel karo"
+        }
+        summary={cancelTarget ? `${cancelTarget.ride.from.name} → ${cancelTarget.ride.to.name} · ${when(cancelTarget.ride.departureAt)}` : ""}
+        departureAt={cancelTarget?.ride.departureAt ?? new Date().toISOString()}
+        impacts={cancelTarget ? cancelImpacts(cancelTarget) : []}
+        audience={cancelTarget?.booking ? "Passenger" : "Passengers"}
+        confirmLabel={cancelTarget?.booking ? "Booking cancel karo" : "Ride cancel karo"}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={confirmCancel}
       />
 
       <UserActionsSheet
@@ -376,4 +465,13 @@ const styles = StyleSheet.create({
   liveText: { fontFamily: fonts.bold, fontSize: 13, color: colors.white },
   cancelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
+  removeBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: colors.dangerTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dimmed: { color: colors.ink500 },
 });

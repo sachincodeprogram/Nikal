@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { cancellationSchema } from "./cancellation.js";
 
 const { Schema } = mongoose;
 
@@ -31,6 +32,8 @@ const bookingSchema = new Schema(
       default: "pending",
     },
     paymentId: { type: Schema.Types.ObjectId, ref: "Payment" },
+    // Set when status becomes "cancelled": who cancelled and why.
+    cancellation: cancellationSchema,
   },
   { timestamps: true }
 );

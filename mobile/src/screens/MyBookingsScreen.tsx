@@ -6,6 +6,8 @@ import { api } from "../api/client";
 import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import { formatTime, liveTripAvailable, liveTripOpen, openDirections, pickupTime } from "../utils/geo";
 import UserActionsSheet from "../components/UserActionsSheet";
+import CancelSheet, { CancelPayload } from "../components/CancelSheet";
+import CancellationInfo from "../components/CancellationInfo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Booking, BookingStatus, Ride, User } from "../types";
@@ -21,16 +23,38 @@ const STATUS_META: Record<BookingStatus, { label: string; bg: string; fg: string
 };
 
 const CHATTABLE: BookingStatus[] = ["pending", "confirmed", "completed"];
+const CANCELLABLE: BookingStatus[] = ["pending", "confirmed"];
+
+function when(date?: string) {
+  return date ? new Date(date).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+}
+
+// A booking can be cancelled at any time until its ride is over.
+function canCancel(b: Booking) {
+  const ride = b.rideId as Ride | undefined;
+  return CANCELLABLE.includes(b.status) && !!ride && !["completed", "cancelled"].includes(ride.status);
+}
 
 export default function MyBookingsScreen({ navigation }: Props) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
+  const [cancelling, setCancelling] = useState<Booking | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      api.get("/bookings/mine").then(({ data }) => setBookings(data));
-    }, [])
-  );
+  const load = useCallback(() => {
+    api.get("/bookings/mine").then(({ data }) => setBookings(data));
+  }, []);
+  useFocusEffect(load);
+
+  async function confirmCancel(payload: CancelPayload) {
+    if (!cancelling) return;
+    const { data } = await api.patch(`/bookings/${cancelling._id}/cancel`, payload);
+    // Keep the populated ride/driver; take the new status and reason.
+    setBookings((list) => list.map((b) => (b._id === data._id ? { ...b, status: data.status, cancellation: data.cancellation } : b)));
+    setCancelling(null);
+    load();
+  }
+
+  const cancelRide = cancelling?.rideId as Ride | undefined;
 
   if (bookings.length === 0) {
     return (
@@ -63,7 +87,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
                 </View>
               </View>
               <Text style={styles.meta}>
-                {ride?.departureAt && new Date(ride.departureAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                {when(ride?.departureAt)}
                 {driver?.name ? ` · ${driver.name}` : ""}
               </Text>
 
@@ -97,9 +121,16 @@ export default function MyBookingsScreen({ navigation }: Props) {
                 </TouchableOpacity>
               )}
 
+              {item.status === "cancelled" && <CancellationInfo cancellation={item.cancellation} viewer="passenger" />}
+
               <View style={styles.hr} />
               <View style={styles.footerRow}>
-                {item.status === "completed" ? (
+                {canCancel(item) ? (
+                  <TouchableOpacity style={styles.footerLink} onPress={() => setCancelling(item)} hitSlop={6}>
+                    <XIcon size={12} color={colors.danger} />
+                    <Text style={styles.cancelText}>{item.status === "pending" ? "Request wapas lo" : "Booking cancel karo"}</Text>
+                  </TouchableOpacity>
+                ) : item.status === "completed" ? (
                   <TouchableOpacity
                     style={styles.footerLink}
                     onPress={() => navigation.navigate("RateTrip", { bookingId: item._id, rateeName: driver?.name })}
@@ -127,6 +158,27 @@ export default function MyBookingsScreen({ navigation }: Props) {
             </View>
           );
         }}
+      />
+
+      <CancelSheet
+        visible={!!cancelling}
+        kind="passenger"
+        title={cancelling?.status === "pending" ? "Booking request wapas lo" : "Booking cancel karo"}
+        summary={`${cancelRide?.from?.name ?? ""} → ${cancelRide?.to?.name ?? ""} · ${when(cancelRide?.departureAt)}`}
+        departureAt={cancelRide?.departureAt ?? new Date().toISOString()}
+        impacts={
+          cancelling?.status === "pending"
+            ? ["Aapki request wapas le li jayegi aur driver ko bata diya jayega."]
+            : [
+                `Driver ko turant notification jayega aur aapki ${cancelling?.seats ?? 1} seat doosron ke liye khul jayegi.`,
+                "Payment hua tha to refund shuru ho jayega.",
+                "Is ride par aapki live location share hona band ho jayegi.",
+              ]
+        }
+        audience="Driver"
+        confirmLabel={cancelling?.status === "pending" ? "Request wapas lo" : "Booking cancel karo"}
+        onClose={() => setCancelling(null)}
+        onConfirm={confirmCancel}
       />
 
       <UserActionsSheet
@@ -162,6 +214,7 @@ const styles = StyleSheet.create({
   hr: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   footerLink: { flexDirection: "row", alignItems: "center", gap: 6 },
+  cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
   rateText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
   footerActions: { flexDirection: "row", gap: spacing.md, marginLeft: "auto" },
   iconBtn: { padding: 2 },

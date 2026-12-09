@@ -2,7 +2,22 @@ import { useState } from "react";
 import { api } from "../api";
 import { Badge, ConfirmDialog, ListState, PageHeader, Pagination, Tabs, useAction, usePaginated } from "../components/ui";
 import { contact, formatDateTime, formatInr, timeAgo } from "../format";
-import { Booking, Payout, Report, Ride } from "../types";
+import { Booking, Cancellation, Payout, Report, Ride } from "../types";
+
+const CANCELLED_BY: Record<string, string> = { passenger: "Passenger", driver: "Driver", admin: "Admin" };
+
+// Who cancelled and why, under the status badge.
+function CancelReason({ c }: { c?: Cancellation }) {
+  if (!c?.reasonLabel) return null;
+  const by = c.rideCancelled ? "Driver (ride cancel)" : CANCELLED_BY[c.by ?? ""] ?? "—";
+  return (
+    <span className="muted small block" title={c.note ? `Note: ${c.note}` : undefined}>
+      {by}: {c.reasonLabel}
+      {c.late ? " · late" : ""}
+      {c.note ? " · note" : ""}
+    </span>
+  );
+}
 
 /* ---------- Rides ---------- */
 
@@ -60,6 +75,7 @@ export function Rides() {
                   <td className="num">{formatInr(r.pricePerSeat)}</td>
                   <td>
                     <Badge status={r.status} />
+                    <CancelReason c={r.cancellation} />
                   </td>
                 </tr>
               ))}
@@ -132,6 +148,7 @@ export function Bookings() {
                   <td className="num">{formatInr(b.amount)}</td>
                   <td>
                     <Badge status={b.status} />
+                    <CancelReason c={b.cancellation} />
                   </td>
                 </tr>
               ))}

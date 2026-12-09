@@ -47,20 +47,33 @@ export function notifyBookingDecision(ride, booking) {
   });
 }
 
-export function notifyBookingCancelled(ride, booking, byDriver) {
-  notifyUser(byDriver ? booking.passengerId : booking.driverId, {
-    title: byDriver ? "Driver ne aapki booking cancel ki" : "Passenger ne booking cancel ki",
-    body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}`,
-    data: { screen: byDriver ? "MyBookings" : "DriverRides", rideId: ride._id },
-  });
+// `passengerName` is shown to the driver; the reason goes to whoever didn't cancel.
+export function notifyBookingCancelled(ride, booking, byDriver, { passengerName, refunded } = {}) {
+  const route = `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}`;
+  const reason = booking.cancellation?.reasonLabel ? `Wajah: ${booking.cancellation.reasonLabel}.` : "";
+  if (byDriver) {
+    notifyUser(booking.passengerId, {
+      title: "Driver ne aapki booking cancel ki",
+      body: [route, reason, refunded ? "Payment refund ho jayega." : "", "Doosri ride dhoondh lo."].filter(Boolean).join(" "),
+      data: { screen: "MyBookings", rideId: String(ride._id) },
+    });
+  } else {
+    const seats = `${booking.seats} seat${booking.seats > 1 ? "s" : ""} wapas khul gayi.`;
+    notifyUser(booking.driverId, {
+      title: `${passengerName ?? "Passenger"} ne booking cancel ki`,
+      body: [route, reason, seats].filter(Boolean).join(" "),
+      data: { screen: "DriverRides", rideId: String(ride._id) },
+    });
+  }
 }
 
 export function notifyRideCancelled(ride, passengerIds) {
-  for (const id of passengerIds) {
+  const reason = ride.cancellation?.reasonLabel ? ` Wajah: ${ride.cancellation.reasonLabel}.` : "";
+  for (const id of new Set(passengerIds.map(String))) {
     notifyUser(id, {
       title: "Driver ne ride cancel kar di",
-      body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}. Doosri ride dhoondh lo. Payment hua tha to refund ho jayega.`,
-      data: { screen: "MyBookings", rideId: ride._id },
+      body: `${ride.from.name} → ${ride.to.name}, ${istDateTime(ride.departureAt)}.${reason} Payment hua tha to refund ho jayega. Doosri ride dhoondh lo.`,
+      data: { screen: "MyBookings", rideId: String(ride._id) },
     });
   }
 }

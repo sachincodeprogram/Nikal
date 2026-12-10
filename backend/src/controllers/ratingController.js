@@ -3,6 +3,19 @@ import Rating from "../models/Rating.js";
 import User from "../models/User.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
+// Sets `ratedByMe` on each completed booking (plain objects) so the app can
+// show "Rated" instead of asking again.
+export async function markRatedByMe(bookings, userId) {
+  const done = bookings.filter((b) => b.status === "completed");
+  if (!done.length) return bookings;
+  const rated = await Rating.find({ fromUser: userId, bookingId: { $in: done.map((b) => b._id) } })
+    .select("bookingId")
+    .lean();
+  const ids = new Set(rated.map((r) => String(r.bookingId)));
+  for (const b of done) b.ratedByMe = ids.has(String(b._id));
+  return bookings;
+}
+
 export const createRating = asyncHandler(async (req, res) => {
   const { bookingId, stars, comment } = req.body;
 

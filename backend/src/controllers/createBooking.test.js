@@ -47,7 +47,9 @@ jest.unstable_mockModule("../services/tripNotifications.js", () => ({
 
 const { createBooking } = await import("./bookingController.js");
 
-function call(body) {
+const VERIFIED = { _id: "passenger", name: "P", phone: "+919000000001", kyc: { status: "verified" } };
+
+function call(body, user = VERIFIED) {
   return new Promise((resolve) => {
     let code = 200;
     const res = {
@@ -60,7 +62,7 @@ function call(body) {
         return res;
       },
     };
-    createBooking({ body, user: { _id: "passenger", name: "P", kyc: {} } }, res, (err) => resolve({ code: 500, body: err }));
+    createBooking({ body, user }, res, (err) => resolve({ code: 500, body: err }));
   });
 }
 
@@ -146,4 +148,22 @@ test("auto-confirm takes the seats and marks the ride full at zero", async () =>
 test("seats must be a whole number", async () => {
   const r = await call({ ...base, seats: 1.5, dropPointId: "end" });
   expect(r.code).toBe(400);
+});
+
+describe("KYC before booking", () => {
+  const body = () => ({ rideId: "ride", seats: 1, pickup: along(0), dropPointId: "end" });
+
+  test("refuses a passenger without an OTP-verified mobile number", async () => {
+    const r = await call(body(), { ...VERIFIED, phone: undefined });
+    expect(r.code).toBe(403);
+    expect(r.body).toMatchObject({ code: "KYC_REQUIRED", missing: ["phone"] });
+    expect(created).toBeNull();
+  });
+
+  test("refuses a passenger whose ID is not verified", async () => {
+    const r = await call(body(), { ...VERIFIED, kyc: { status: "pending" } });
+    expect(r.code).toBe(403);
+    expect(r.body.missing).toEqual(["identity"]);
+    expect(created).toBeNull();
+  });
 });

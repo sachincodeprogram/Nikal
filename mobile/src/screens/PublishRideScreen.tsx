@@ -11,11 +11,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api/client";
-import { BikeIcon, CalendarIcon, CarIcon, ClockIcon, MegaphoneIcon, PinIcon, PlusCircleIcon, XIcon } from "../components/icons";
+import { BikeIcon, CalendarIcon, IdCardIcon, CarIcon, ClockIcon, MegaphoneIcon, PinIcon, PlusCircleIcon, XIcon } from "../components/icons";
 import LocationAutocomplete, { Place } from "../components/LocationAutocomplete";
 import PickupPointPicker, { DraftPickupPoint } from "../components/PickupPointPicker";
 import RideMap from "../components/RideMap";
 import { RootStackParamList } from "../navigation/RootNavigator";
+import { useFreshUser } from "../utils/useFreshUser";
+import { handleKycError, missingKycSteps, promptKyc } from "../utils/verification";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Vehicle } from "../types";
 import { dateChoices, departureFor } from "../utils/dates";
@@ -49,6 +51,8 @@ const PRICE_STEP = 10;
 const MIN_PRICE = 20;
 
 export default function PublishRideScreen({ navigation }: Props) {
+  const { user } = useFreshUser();
+  const kycMissing = missingKycSteps(user);
   const insets = useSafeAreaInsets();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehicleId, setVehicleId] = useState<string | undefined>();
@@ -148,6 +152,10 @@ export default function PublishRideScreen({ navigation }: Props) {
   }
 
   async function publish() {
+    if (kycMissing.length) {
+      promptKyc(kycMissing, "publish a ride", () => navigation.navigate("Profile"));
+      return;
+    }
     if (!vehicleId) {
       Alert.alert("Pehle ek vehicle add karo (Profile screen se)");
       return;
@@ -201,6 +209,10 @@ export default function PublishRideScreen({ navigation }: Props) {
         });
         successCount += 1;
       } catch (err: any) {
+        if (handleKycError(err, "publish a ride", () => navigation.navigate("Profile"))) {
+          setSubmitting(false);
+          return;
+        }
         lastError = err?.response?.data?.message ?? err.message;
       }
     }
@@ -258,6 +270,18 @@ export default function PublishRideScreen({ navigation }: Props) {
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.xxxl }]}
     >
+      {kycMissing.length > 0 && (
+        <TouchableOpacity style={styles.kycNotice} onPress={() => navigation.navigate("Profile")} activeOpacity={0.85}>
+          <IdCardIcon size={20} color={colors.amberDark} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.kycNoticeTitle}>Complete your KYC to publish rides</Text>
+            <Text style={styles.kycNoticeText}>
+              Pending: {kycMissing.map((m) => (m === "phone" ? "mobile number OTP verification" : "ID verification")).join(" and ")}.
+              Tap to complete it in your Profile.
+            </Text>
+          </View>
+        </TouchableOpacity>
+      )}
       <Text style={styles.label}>Vehicle</Text>
       {vehicles.length === 0 && (
         <Text style={styles.warn}>Aapke paas koi vehicle nahi hai. Pehle Profile screen se Car/Bike add karo.</Text>
@@ -576,6 +600,18 @@ export default function PublishRideScreen({ navigation }: Props) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  kycNotice: {
+    flexDirection: "row",
+    gap: spacing.md,
+    backgroundColor: colors.amberTint,
+    borderWidth: 1,
+    borderColor: colors.amber,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  kycNoticeTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.amberDark, marginBottom: 3 },
+  kycNoticeText: { fontFamily: fonts.semibold, fontSize: 12.5, lineHeight: 18, color: colors.ink700 },
   container: { padding: spacing.xl, paddingBottom: spacing.xxxl },
   label: {
     fontFamily: fonts.bold,

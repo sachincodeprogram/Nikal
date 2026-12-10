@@ -108,7 +108,7 @@ export default function RideResultsScreen({ route, navigation }: Props) {
                 {driver?.isVerified && <ShieldCheckIcon size={13} color={colors.accent} />}
                 <View style={styles.ratingRow}>
                   <StarIcon size={12} />
-                  <Text style={styles.ratingText}>{driver?.avgRating?.toFixed(1) ?? "—"}</Text>
+                  <Text style={styles.ratingText}>{driver?.ratingCount ? driver.avgRating.toFixed(1) : "New"}</Text>
                 </View>
               </View>
               <View style={{ alignItems: "flex-end" }}>

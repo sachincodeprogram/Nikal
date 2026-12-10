@@ -1,5 +1,11 @@
-import User from "../models/User.js";
+import mongoose from "mongoose";
+import Booking from "../models/Booking.js";
+import Rating from "../models/Rating.js";
+import Ride from "../models/Ride.js";
+import User, { hasVerifiedDrivingLicence } from "../models/User.js";
+import { getFirebaseAdmin } from "../config/firebase.js";
 import { faceMatch, verifyDrivingLicence } from "../services/cashfree.js";
+import { isKycComplete } from "../services/verification.js";
 import { createDigilockerRequest, getDigilockerStatus } from "../services/digilocker.js";
 import { notifyAdmins } from "../services/push.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -238,4 +244,110 @@ export const unblockUser = asyncHandler(async (req, res) => {
   const { id } = req.params;
   await User.updateOne({ _id: req.user._id }, { $pull: { blocked: id } });
   res.json({ ok: true });
+});
+
+// Public profile of another user, as seen by a passenger choosing a ride or
+// a driver checking who is travelling with them. Only public details: no
+// phone, email or documents. Reviewers appear as first name + last initial.
+const REVIEWS_SHOWN = 30;
+
+function shortName(name) {
+  const parts = String(name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Nikal user";
+  return parts.length === 1 ? parts[0] : `${parts[0]} ${parts[parts.length - 1].charAt(0).toUpperCase()}.`;
+}
+
+export const getPublicProfile = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "User not found" });
+  const user = await User.findById(req.params.id)
+    .select("name phone photo bio isVerified kyc.status drivingLicence.status kyc.docType avgRating ratingCount createdAt banned")
+    .lean();
+  if (!user || user.banned) return res.status(404).json({ message: "User not found" });
+
+  const [ridesDriven, tripsTaken, breakdownRows, ratings] = await Promise.all([
+    Ride.countDocuments({ driverId: user._id, status: "completed" }),
+    Booking.countDocuments({ passengerId: user._id, status: "completed" }),
+    Rating.aggregate([{ $match: { toUser: user._id } }, { $group: { _id: "$stars", n: { $sum: 1 } } }]),
+    Rating.find({ toUser: user._id })
+      .sort({ createdAt: -1 })
+      .limit(REVIEWS_SHOWN)
+      .populate("fromUser", "name photo")
+      .populate("bookingId", "driverId")
+      .lean(),
+  ]);
+
+  const breakdown = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const row of breakdownRows) breakdown[row._id] = row.n;
+
+  res.json({
+    _id: user._id,
+    name: user.name,
+    photo: user.photo ?? null,
+    bio: user.bio ?? null,
+    memberSince: user.createdAt,
+    verified: {
+      kyc: isKycComplete(user),
+      drivingLicence: hasVerifiedDrivingLicence(user),
+    },
+    avgRating: user.avgRating ?? 0,
+    ratingCount: user.ratingCount ?? 0,
+    ridesDriven,
+    tripsTaken,
+    breakdown,
+    reviews: ratings.map((r) => ({
+      _id: r._id,
+      stars: r.stars,
+      comment: r.comment?.trim() || null,
+      createdAt: r.createdAt,
+      reviewerName: shortName(r.fromUser?.name),
+      // Who wrote it: the driver of that trip, or one of its passengers.
+      reviewerRole: r.bookingId && String(r.bookingId.driverId) === String(r.fromUser?._id) ? "driver" : "passenger",
+    })),
+  });
+});
+
+// KYC step 1: confirms a mobile number for the signed-in account (people who
+// signed in with phone OTP already have one; Google sign-ins do not). The app verifies the number with a Firebase OTP and sends
+// the resulting ID token; the number is taken from that token, never from
+// the request body, so it cannot be set without the OTP.
+const OTP_FRESH_SECONDS = 10 * 60;
+
+export const verifyPhone = asyncHandler(async (req, res) => {
+  const { idToken } = req.body;
+  if (!idToken) return res.status(400).json({ message: "idToken is required" });
+
+  let decoded;
+  try {
+    decoded = await getFirebaseAdmin().auth().verifyIdToken(idToken);
+  } catch {
+    return res.status(400).json({ message: "We could not confirm this code. Please request a new OTP and try again." });
+  }
+  const phone = decoded.phone_number;
+  if (!phone) return res.status(400).json({ message: "This verification did not include a mobile number." });
+  if (!decoded.auth_time || Date.now() / 1000 - decoded.auth_time > OTP_FRESH_SECONDS) {
+    return res.status(400).json({ message: "This code has expired. Please request a new OTP." });
+  }
+
+  if (req.user.phone === phone) return res.json(req.user);
+  // Phone-login accounts are found by their number, so it cannot change here.
+  if (req.user.phone) {
+    return res.status(400).json({ message: "Your mobile number is already verified." });
+  }
+  const taken = await User.exists({ phone, _id: { $ne: req.user._id } });
+  if (taken) {
+    return res.status(409).json({
+      message: "This mobile number is already linked to another Nikal account. Please log in with that number instead.",
+    });
+  }
+
+  req.user.phone = phone;
+  try {
+    await req.user.save();
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(409).json({ message: "This mobile number is already linked to another Nikal account." });
+    }
+    throw err;
+  }
+  res.json(req.user);
 });

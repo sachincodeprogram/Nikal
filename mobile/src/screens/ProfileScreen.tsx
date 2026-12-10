@@ -23,7 +23,9 @@ import {
   StarIcon,
 } from "../components/icons";
 import DrivingLicenceCard from "../components/DrivingLicenceCard";
-import { useAuth } from "../context/AuthContext";
+import PhoneVerifyCard from "../components/PhoneVerifyCard";
+import { missingKycSteps } from "../utils/verification";
+import { useFreshUser } from "../utils/useFreshUser";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { KycDocType, Vehicle, VehicleType } from "../types";
 import { captureAndUploadSelfie, pickAndUploadImage } from "../utils/uploadImage";
@@ -39,7 +41,7 @@ const DOC_TYPES:{ key: KycDocType; label: string }[] = [
 ];
 
 export default function ProfileScreen() {
-  const { user, refreshMe } = useAuth();
+  const { user, refreshMe } = useFreshUser();
   const insets = useSafeAreaInsets();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [showAdd, setShowAdd] = useState(false);
@@ -276,6 +278,7 @@ export default function ProfileScreen() {
   }
 
   const kycStatus = user?.kyc?.status ?? "unsubmitted";
+  const kycMissing = missingKycSteps(user);
 
   function photoRow(uri: string | null, uploading: boolean, onPress: () => void, label: string, disabled = false) {
     return (
@@ -322,7 +325,7 @@ export default function ProfileScreen() {
             <View style={{ flex: 1 }}>
               <View style={styles.nameRow}>
                 <Text style={styles.name}>{user?.name}</Text>
-                {user?.isVerified && <ShieldCheckIcon size={16} color={colors.accent} />}
+                {kycMissing.length === 0 && <ShieldCheckIcon size={16} color={colors.accent} />}
               </View>
               <Text style={styles.phone}>{user?.phone ?? user?.email}</Text>
               <View style={styles.ratingRow}>
@@ -334,12 +337,31 @@ export default function ProfileScreen() {
             </View>
           </View>
 
-          <Text style={styles.sectionLabel}>Identity Verification (KYC)</Text>
+          <Text style={styles.sectionLabel}>KYC Verification</Text>
           <View style={styles.kycCard}>
+            {kycMissing.length === 0 ? (
+              <View style={[styles.kycStateRow, styles.kycSummary]}>
+                <ShieldCheckIcon size={20} color={colors.accent} />
+                <Text style={styles.kycVerifiedText}>KYC complete. You can book and publish rides.</Text>
+              </View>
+            ) : (
+              <View style={styles.kycSummary}>
+                <Text style={styles.kycSummaryTitle}>KYC incomplete · {2 - kycMissing.length} of 2 steps done</Text>
+                <Text style={styles.kycHelper}>
+                  Complete both steps below to book a ride as a passenger or publish a ride as a driver.
+                </Text>
+              </View>
+            )}
+
+            <Text style={styles.kycStepTitle}>Step 1 · Mobile number (OTP)</Text>
+            <PhoneVerifyCard />
+
+            <View style={styles.kycStepDivider} />
+            <Text style={styles.kycStepTitle}>Step 2 · ID verification</Text>
             {kycStatus === "verified" && (
               <View style={styles.kycStateRow}>
-                <ShieldCheckIcon size={20} color={colors.accent} />
-                <Text style={styles.kycVerifiedText}>KYC verified — verified badge sabko dikh raha hai.</Text>
+                <ShieldCheckIcon size={18} color={colors.accent} />
+                <Text style={styles.kycVerifiedText}>ID verified</Text>
               </View>
             )}
 
@@ -659,6 +681,10 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   kycStateRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  kycSummary: { paddingBottom: spacing.md, marginBottom: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border },
+  kycSummaryTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.amberDark, marginBottom: 4 },
+  kycStepTitle: { fontFamily: fonts.extrabold, fontSize: 13.5, color: colors.ink900, marginBottom: spacing.sm },
+  kycStepDivider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
   kycVerifiedText: { flex: 1, fontFamily: fonts.bold, fontSize: 13, color: colors.accentDark },
   kycPendingText: { flex: 1, fontFamily: fonts.bold, fontSize: 13, color: colors.amberDark },
   kycRejectedText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.dangerDark, marginBottom: spacing.md },

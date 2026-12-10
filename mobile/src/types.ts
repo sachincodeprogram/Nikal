@@ -155,6 +155,8 @@ export interface Booking {
   drop?: GeoPlace;
   dropPointId?: string;
   cancellation?: Cancellation;
+  // Completed bookings only: whether the viewer has already left a rating.
+  ratedByMe?: boolean;
 }
 
 export interface Message {
@@ -201,4 +203,29 @@ export function placeLat(place: GeoPlace): number {
 
 export function placeLng(place: GeoPlace): number {
   return place.loc.coordinates[0];
+}
+
+// Another user's public profile (GET /users/:id/profile).
+export interface PublicReview {
+  _id: string;
+  stars: number;
+  comment: string | null;
+  createdAt: string;
+  reviewerName: string;
+  reviewerRole: "driver" | "passenger";
+}
+
+export interface PublicProfile {
+  _id: string;
+  name: string;
+  photo: string | null;
+  bio: string | null;
+  memberSince: string;
+  verified: { kyc: boolean; drivingLicence: boolean };
+  avgRating: number;
+  ratingCount: number;
+  ridesDriven: number;
+  tripsTaken: number;
+  breakdown: Record<number, number>;
+  reviews: PublicReview[];
 }

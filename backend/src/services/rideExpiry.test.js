@@ -35,7 +35,7 @@ jest.unstable_mockModule("../models/Booking.js", () => ({
 }));
 jest.unstable_mockModule("./liveTrip.js", () => ({ endLiveTrip: (id) => ended.push(String(id)) }));
 jest.unstable_mockModule("./tripNotifications.js", () => ({
-  notifyRatePrompt: (ride, bs) => notified.rate.push(...bs.map((b) => b.passengerId)),
+  notifyTripFeedback: (ride, bs) => notified.rate.push(...bs.map((b) => b.passengerId)),
   notifyRequestExpired: (ride, ids) => notified.expired.push(...ids),
 }));
 

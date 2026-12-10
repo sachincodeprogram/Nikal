@@ -1,6 +1,7 @@
 // Push messages for bookings and the live trip, so nobody has to phone the
 // other side to find out what changed. Every function is fire-and-forget:
 // notifyUser never rejects.
+import User from "../models/User.js";
 import { notifyUser } from "./push.js";
 
 // The app serves India, so times in notifications are IST.
@@ -83,14 +84,46 @@ export function notifyRideCancelled(ride, passengerIds) {
   }
 }
 
-// After a ride is closed as completed: ask each passenger to rate the driver.
-export function notifyRatePrompt(ride, bookings) {
-  for (const b of bookings) {
-    notifyUser(b.passengerId, {
-      title: "Aapki trip kaisi rahi?",
-      body: `${ride.from.name} → ${ride.to.name}. Driver ko rating do, isse doosre passengers ko madad milti hai.`,
-      data: { screen: "MyBookings", rideId: String(ride._id) },
+// When a trip ends (closed by the driver or by the sweep): ask both sides
+// for feedback. Each passenger rates the driver; the driver rates the
+// passengers. `bookings` are the bookings that just became "completed".
+// A tap opens the rating screen directly when there is one person to rate.
+export async function notifyTripFeedback(ride, bookings) {
+  try {
+    if (!bookings.length) return;
+    // One entry per passenger, even if they held several bookings.
+    const byPassenger = new Map();
+    for (const b of bookings) {
+      const id = String(b.passengerId?._id ?? b.passengerId);
+      if (!byPassenger.has(id)) byPassenger.set(id, b);
+    }
+    const users = await User.find({ _id: { $in: [...byPassenger.keys(), String(ride.driverId)] } })
+      .select("name")
+      .lean();
+    const nameOf = (id) => users.find((u) => String(u._id) === String(id))?.name?.trim() ?? "";
+    const route = `${ride.from.name} → ${ride.to.name}`;
+    const driverName = nameOf(ride.driverId);
+
+    for (const [passengerId, b] of byPassenger) {
+      notifyUser(passengerId, {
+        title: "Your trip is complete. How was your ride?",
+        body: `Thank you for travelling with ${driverName || "your driver"} (${route}). Please take a moment to rate your driver and share your feedback. It helps keep our community safe and reliable.`,
+        data: { screen: "RateTrip", rideId: String(ride._id), bookingId: String(b._id), rateeName: driverName },
+      });
+    }
+
+    const only = byPassenger.size === 1 ? [...byPassenger.entries()][0] : null;
+    notifyUser(ride.driverId, {
+      title: "Trip completed successfully",
+      body: only
+        ? `Thank you for driving with Nikal (${route}). Please rate ${nameOf(only[0]) || "your passenger"} and share your feedback. It helps other drivers travel with confidence.`
+        : `Thank you for driving with Nikal (${route}). Please rate your ${byPassenger.size} passengers and share your feedback. It helps other drivers travel with confidence.`,
+      data: only
+        ? { screen: "RateTrip", rideId: String(ride._id), bookingId: String(only[1]._id), rateeName: nameOf(only[0]) }
+        : { screen: "DriverRides", rideId: String(ride._id) },
     });
+  } catch (err) {
+    console.error("Feedback push failed:", err.message);
   }
 }
 

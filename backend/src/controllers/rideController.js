@@ -8,8 +8,10 @@ import { refundPayment } from "../services/payments.js";
 import { isLateCancel, parseCancellation } from "../services/cancellation.js";
 import { buildPickupPoints, nearestPickupPoint, rideStops, withPickupFares } from "../services/pickupPoints.js";
 import { endLiveTrip, isLive, liveAccess, liveWindow, snapshotFor } from "../services/liveTrip.js";
-import { notifyRideCancelled } from "../services/tripNotifications.js";
+import { notifyRideCancelled, notifyTripFeedback } from "../services/tripNotifications.js";
 import { matchRide, sampleWaypoints } from "../services/rideMatching.js";
+import { markRatedByMe } from "./ratingController.js";
+import { kycRequired, missingKycSteps } from "../services/verification.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { haversineMeters } from "../utils/geo.js";
 
@@ -91,10 +93,10 @@ export const createRide = asyncHandler(async (req, res) => {
   const vehicle = await Vehicle.findOne({ _id: vehicleId, userId: req.user._id });
   if (!vehicle) return res.status(400).json({ message: "Vehicle not found for this user" });
 
-  // Only fully verified drivers may offer rides: identity, licence, vehicle.
-  if (req.user.kyc?.status !== "verified") {
-    return res.status(403).json({ message: "Ride publish karne se pehle KYC verify karo (Profile me)." });
-  }
+  // Only fully verified drivers may offer rides: complete KYC (mobile number
+  // OTP + ID), then a verified licence and vehicle.
+  const missingKyc = missingKycSteps(req.user);
+  if (missingKyc.length) return kycRequired(res, missingKyc, "publish a ride");
   if (!hasVerifiedDrivingLicence(req.user)) {
     return res.status(403).json({ message: "Ride publish karne se pehle driving licence verify karo (Profile me)." });
   }
@@ -201,6 +203,8 @@ export const searchRides = asyncHandler(async (req, res) => {
       if (!myId) return true;
       const driver = ride.driverId;
       if (!driver) return true;
+      // Your own ride is not something you can book, so it is not a result.
+      if (driver._id.toString() === myId) return false;
       if (myBlocked.has(driver._id.toString())) return false;
       if ((driver.blocked ?? []).some((id) => id.toString() === myId)) return false;
       return true;
@@ -228,6 +232,7 @@ export const getMyRides = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({ rideId: { $in: rideIds } })
     .populate("passengerId", "name photo avgRating ratingCount")
     .lean();
+  await markRatedByMe(bookings, req.user._id);
 
   const bookingsByRide = new Map();
   for (const booking of bookings) {
@@ -345,7 +350,9 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
     }
     notifyRideCancelled(ride, bookings.map((b) => b.passengerId));
   } else if (status === "completed") {
+    const finished = await Booking.find({ rideId: ride._id, status: "confirmed" }).select("_id passengerId").lean();
     await Booking.updateMany({ rideId: ride._id, status: "confirmed" }, { status: "completed" });
+    notifyTripFeedback(ride, finished);
   }
   if (status === "cancelled" || status === "completed") endLiveTrip(ride._id);
 

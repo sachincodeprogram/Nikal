@@ -65,6 +65,10 @@ export default function Kyc({ route }: { route: Route }) {
 
             <dl className="facts">
               <div>
+                <dt>Mobile (OTP)</dt>
+                <dd>{u.phone ? "Verified" : "Not verified"}</dd>
+              </div>
+              <div>
                 <dt>Document</dt>
                 <dd>{DOC_LABELS[u.kyc?.docType ?? ""] ?? "—"}</dd>
               </div>

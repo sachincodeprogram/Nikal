@@ -7,6 +7,8 @@ import { forgetPassenger, refreshTripPlan } from "../services/liveTrip.js";
 import { chooseDrop, choosePickupPoint } from "../services/pickupPoints.js";
 import { notifyBookingCancelled, notifyBookingDecision, notifyNewBooking } from "../services/tripNotifications.js";
 import { matchRide } from "../services/rideMatching.js";
+import { markRatedByMe } from "./ratingController.js";
+import { kycRequired, missingKycSteps } from "../services/verification.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 const APPROVAL_STATUSES = ["confirmed", "rejected"];
@@ -49,11 +51,9 @@ export const createBooking = asyncHandler(async (req, res) => {
       .json({ message: "rideId, seats, pickup {lat,lng} and dropPointId or drop {lat,lng} are required" });
   }
   if (!Number.isInteger(seats) || seats < 1) return res.status(400).json({ message: "seats must be a whole number, at least 1" });
-  // Off by default while the app is new; set REQUIRE_KYC_FOR_BOOKING=true to
-  // let only KYC-verified passengers book.
-  if (process.env.REQUIRE_KYC_FOR_BOOKING === "true" && req.user.kyc?.status !== "verified") {
-    return res.status(403).json({ message: "Ride book karne se pehle KYC verify karo (Profile me)." });
-  }
+  // Only passengers with complete KYC (mobile number OTP + ID) may book.
+  const missingKyc = missingKycSteps(req.user);
+  if (missingKyc.length) return kycRequired(res, missingKyc, "book a ride");
 
   const ride = await Ride.findById(rideId);
   if (!ride) return res.status(404).json({ message: "Ride not found" });
@@ -140,8 +140,9 @@ export const getMyBookings = asyncHandler(async (req, res) => {
   const bookings = await Booking.find({ passengerId: req.user._id })
     .sort({ createdAt: -1 })
     .populate("rideId", "from to departureAt status pickupPoints")
-    .populate("driverId", "name photo avgRating ratingCount");
-  res.json(bookings);
+    .populate("driverId", "name photo avgRating ratingCount")
+    .lean();
+  res.json(await markRatedByMe(bookings, req.user._id));
 });
 
 export const getDriverBookings = asyncHandler(async (req, res) => {

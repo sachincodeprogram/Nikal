@@ -4,7 +4,7 @@ import type { RootStackParamList } from "./RootNavigator";
 
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-type PushData = { screen?: string; rideId?: string; bookingId?: string; otherUserName?: string };
+type PushData = { screen?: string; rideId?: string; bookingId?: string; otherUserName?: string; rateeName?: string };
 
 let pending: PushData | null = null;
 
@@ -32,6 +32,11 @@ function open(data: PushData) {
     case "Chat":
       if (data.bookingId) {
         navigationRef.navigate("Chat", { bookingId: data.bookingId, otherUserName: data.otherUserName || undefined });
+      }
+      break;
+    case "RateTrip":
+      if (data.bookingId) {
+        navigationRef.navigate("RateTrip", { bookingId: data.bookingId, rateeName: data.rateeName || undefined });
       }
       break;
     case "MyBookings":

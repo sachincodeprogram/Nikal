@@ -19,6 +19,7 @@ import MyBookingsScreen from "../screens/MyBookingsScreen";
 import ProfileScreen from "../screens/ProfileScreen";
 import PublishRideScreen from "../screens/PublishRideScreen";
 import RateTripScreen from "../screens/RateTripScreen";
+import UserProfileScreen from "../screens/UserProfileScreen";
 import LiveTripScreen from "../screens/LiveTripScreen";
 import RideDetailScreen from "../screens/RideDetailScreen";
 import RideResultsScreen from "../screens/RideResultsScreen";
@@ -40,6 +41,7 @@ export type RootStackParamList = {
   DriverRides: undefined;
   RateTrip: { bookingId: string; rateeName?: string };
   Profile: undefined;
+  UserProfile: { userId: string; name?: string };
   Chat: { bookingId: string; otherUserName?: string };
   LiveTrip: { rideId: string };
   AdminDashboard: undefined;
@@ -110,6 +112,7 @@ export default function RootNavigator() {
           <Stack.Screen name="RateTrip" component={RateTripScreen} options={{ title: "Rate Trip" }} />
           <Stack.Screen name="LiveTrip" component={LiveTripScreen} options={{ title: "Live Trip" }} />
           <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
+          <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ title: "Profile" }} />
           <Stack.Screen
             name="Chat"
             component={ChatScreen}

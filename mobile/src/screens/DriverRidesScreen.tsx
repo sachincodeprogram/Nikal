@@ -1,4 +1,4 @@
-import { useFocusEffect } from "@react-navigation/native";
+import { useRefreshOnFocus } from "../utils/useRefreshOnFocus";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useCallback, useState } from "react";
 import {
@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { api } from "../api/client";
-import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, XIcon } from "../components/icons";
+import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
 import UnreadBadge from "../components/UnreadBadge";
 import { useUnread } from "../context/UnreadContext";
@@ -167,6 +167,17 @@ const STATUS_PILL: Record<string, { label: string; bg: string; fg: string }> = {
 };
 
 export default function DriverRidesScreen({ navigation }: Props) {
+  // A tap on a passenger's name opens their public profile (ratings and reviews).
+  const openProfile = (u?: User) => {
+    if (u?._id) navigation.navigate("UserProfile", { userId: u._id, name: u.name });
+  };
+  const ratingOf = (u?: User) =>
+    u?.ratingCount ? (
+      <Text>
+        {"  "}
+        <Text style={styles.star}>★</Text> {u.avgRating.toFixed(1)}
+      </Text>
+    ) : null;
   const [rides, setRides] = useState<RideWithBookings[]>([]);
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
@@ -176,7 +187,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
     api.get("/rides/mine").then(({ data }) => setRides(data));
   }, []);
 
-  useFocusEffect(load);
+  useRefreshOnFocus(load);
 
   async function decide(bookingId: string, status: "confirmed" | "rejected") {
     try {
@@ -239,6 +250,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
         renderItem={({ item }) => {
           const pending = (item.bookings ?? []).filter((b) => b.status === "pending");
           const confirmed = (item.bookings ?? []).filter((b) => b.status === "confirmed");
+          const completed = (item.bookings ?? []).filter((b) => b.status === "completed");
           const pill = STATUS_PILL[item.status] ?? STATUS_PILL.active;
           const points = ridePickupPoints(item);
           const pickupOf = (b: Booking) => {
@@ -289,7 +301,8 @@ export default function DriverRidesScreen({ navigation }: Props) {
                       <View key={b._id} style={styles.requestRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.requestName} numberOfLines={1}>
-                            {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
+                            <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
+                            {ratingOf(passenger)} · {b.seats} seat(s)
                           </Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>
@@ -328,7 +341,8 @@ export default function DriverRidesScreen({ navigation }: Props) {
                       <View key={b._id} style={styles.requestRow}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.requestName} numberOfLines={1}>
-                            {passenger?.name ?? "Passenger"} · {b.seats} seat(s)
+                            <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
+                            {ratingOf(passenger)} · {b.seats} seat(s)
                           </Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>
@@ -357,6 +371,38 @@ export default function DriverRidesScreen({ navigation }: Props) {
                             </TouchableOpacity>
                           )}
                         </View>
+                      </View>
+                    );
+                  })}
+                </>
+              )}
+
+              {completed.length > 0 && (
+                <>
+                  <View style={styles.hr} />
+                  <Text style={styles.sectionLabel}>{completed.every((b) => b.ratedByMe) ? "Passengers" : "Rate your passengers"}</Text>
+                  {completed.map((b) => {
+                    const passenger = b.passengerId as User | undefined;
+                    return (
+                      <View key={b._id} style={styles.requestRow}>
+                        <Text style={[styles.requestName, { flex: 1 }]} numberOfLines={1}>
+                          <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
+                          {ratingOf(passenger)} · {seatsText(b.seats)}
+                        </Text>
+                        {b.ratedByMe ? (
+                          <View style={styles.ratedPill}>
+                            <CheckIcon size={11} color={colors.ink500} />
+                            <Text style={styles.ratedText}>Rated</Text>
+                          </View>
+                        ) : (
+                          <TouchableOpacity
+                            style={styles.rateBtn}
+                            onPress={() => navigation.navigate("RateTrip", { bookingId: b._id, rateeName: passenger?.name })}
+                          >
+                            <StarIcon size={12} />
+                            <Text style={styles.rateText}>Rate passenger</Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     );
                   })}
@@ -484,6 +530,8 @@ const styles = StyleSheet.create({
   },
   requestRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm },
   requestName: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink900 },
+  nameLink: { color: colors.accentDark, textDecorationLine: "underline" },
+  star: { color: colors.amber },
   requestAmount: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 1 },
   requestActions: { flexDirection: "row", gap: spacing.md, alignItems: "center" },
   iconBtn: { padding: 2 },
@@ -545,6 +593,18 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   dimmed: { color: colors.ink500 },
+  rateBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.md,
+    backgroundColor: colors.accentTint,
+  },
+  rateText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
+  ratedPill: { flexDirection: "row", alignItems: "center", gap: 5 },
+  ratedText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink500 },
   requestFare: { fontFamily: fonts.extrabold, color: colors.accentDark },
   expiredNote: { fontFamily: fonts.regular, fontSize: 12.5, color: colors.ink500, marginTop: 10, lineHeight: 18 },
 });

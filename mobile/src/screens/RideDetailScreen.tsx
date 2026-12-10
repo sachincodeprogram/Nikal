@@ -11,8 +11,20 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api/client";
-import { BikeIcon, CalendarIcon, CarIcon, DotsIcon, PinIcon, SeatIcon, ShieldCheckIcon, StarIcon } from "../components/icons";
+import {
+  BikeIcon,
+  CalendarIcon,
+  CarIcon,
+  ChevronRightIcon,
+  DotsIcon,
+  PinIcon,
+  SeatIcon,
+  ShieldCheckIcon,
+  StarIcon,
+} from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
+import { useFreshUser } from "../utils/useFreshUser";
+import { handleKycError, missingKycSteps, promptKyc } from "../utils/verification";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { placeLat, placeLng, Ride, RideStop, RideStops, User, Vehicle } from "../types";
@@ -53,6 +65,7 @@ function dropSub(d: RideStop, departureAt: string, km: number | null) {
 export default function RideDetailScreen({ route, navigation }: Props) {
   const { rideId, preferPickupId, dropTo } = route.params;
   const insets = useSafeAreaInsets();
+  const { user } = useFreshUser();
   const [ride, setRide] = useState<Ride | null>(null);
   const [booking, setBooking] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -86,6 +99,12 @@ export default function RideDetailScreen({ route, navigation }: Props) {
   // a later pin, the end of the route or the place they searched for.
   async function book() {
     if (!ride) return;
+    const openProfile = () => navigation.navigate("Profile");
+    const missing = missingKycSteps(user);
+    if (missing.length) {
+      promptKyc(missing, "book a ride", openProfile);
+      return;
+    }
     const point = ridePickupPoints(ride).find((p) => pointKey(p._id) === selectedKey);
     if (!point) {
       Alert.alert("Pickup point chuno", "Map ya list me se woh jagah chuno jahan aap driver se miloge.");
@@ -124,7 +143,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
           { text: "Theek hai", style: "cancel" },
           { text: "My Bookings", onPress: () => navigation.navigate("MyBookings") },
         ]);
-      } else {
+      } else if (!handleKycError(err, "book a ride", () => navigation.navigate("Profile"))) {
         Alert.alert("Booking nahi hui", data?.message ?? err.message);
       }
     } finally {
@@ -405,7 +424,13 @@ export default function RideDetailScreen({ route, navigation }: Props) {
               <DotsIcon size={16} color={colors.ink400} />
             </TouchableOpacity>
           </View>
-          <View style={styles.driverRow}>
+          <TouchableOpacity
+            style={styles.driverRow}
+            activeOpacity={0.7}
+            disabled={!driver?._id}
+            onPress={() => driver?._id && navigation.navigate("UserProfile", { userId: driver._id, name: driver.name })}
+            accessibilityLabel={`View ${driver?.name ?? "driver"}'s profile and reviews`}
+          >
             <View style={styles.driverAvatar}>
               <Text style={styles.driverAvatarText}>{(driver?.name ?? "?").charAt(0).toUpperCase()}</Text>
             </View>
@@ -417,11 +442,15 @@ export default function RideDetailScreen({ route, navigation }: Props) {
               <View style={styles.ratingRow}>
                 <StarIcon size={13} />
                 <Text style={styles.ratingText}>
-                  {driver?.avgRating?.toFixed(1) ?? "—"} · {driver?.ratingCount ?? 0} reviews
+                  {driver?.ratingCount
+                    ? `${driver.avgRating.toFixed(1)} · ${driver.ratingCount} review${driver.ratingCount === 1 ? "" : "s"}`
+                    : "New driver · No reviews yet"}
                 </Text>
               </View>
+              <Text style={styles.profileLink}>View profile & reviews</Text>
             </View>
-          </View>
+            <ChevronRightIcon />
+          </TouchableOpacity>
         </View>
 
         <UserActionsSheet
@@ -679,6 +708,7 @@ const styles = StyleSheet.create({
   driverNameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   driverName: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink900 },
   ratingRow: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
+  profileLink: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark, marginTop: 4 },
   ratingText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.ink500 },
   vehicleRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   vehicleBadge: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },

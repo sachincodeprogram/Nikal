@@ -16,6 +16,14 @@ import { colors, fonts, radii, shadow, spacing } from "../theme";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RateTrip">;
 
+const SCORE_LABELS: Record<number, string> = {
+  1: "Very poor",
+  2: "Poor",
+  3: "Average",
+  4: "Good",
+  5: "Excellent",
+};
+
 export default function RateTripScreen({ route, navigation }: Props) {
   const { bookingId, rateeName } = route.params;
   const [score, setScore] = useState(5);
@@ -25,10 +33,18 @@ export default function RateTripScreen({ route, navigation }: Props) {
   async function submit() {
     setSubmitting(true);
     try {
-      await api.post("/ratings", { bookingId, stars: score, comment: comment || undefined });
-      Alert.alert("Dhanyavaad!", "Rating submit ho gayi.", [{ text: "OK", onPress: () => navigation.goBack() }]);
+      await api.post("/ratings", { bookingId, stars: score, comment: comment.trim() || undefined });
+      Alert.alert("Thank you", "Your feedback has been submitted successfully.", [
+        { text: "OK", onPress: () => navigation.goBack() },
+      ]);
     } catch (err: any) {
-      Alert.alert("Failed", err?.response?.data?.message ?? err.message);
+      if (err?.response?.status === 409) {
+        Alert.alert("Feedback already submitted", "You have already rated this trip.", [
+          { text: "OK", onPress: () => navigation.goBack() },
+        ]);
+      } else {
+        Alert.alert("Could not submit feedback", err?.response?.data?.message ?? err.message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -37,7 +53,11 @@ export default function RateTripScreen({ route, navigation }: Props) {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.title}>{rateeName ?? "Trip"} ko rate karein</Text>
+        <Text style={styles.title}>How was your trip?</Text>
+        <Text style={styles.subtitle}>
+          {rateeName ? `Rate your experience with ${rateeName}.` : "Rate your experience."} Your feedback helps keep
+          our community safe and reliable.
+        </Text>
 
         <View style={styles.stars}>
           {[1, 2, 3, 4, 5].map((n) => (
@@ -46,10 +66,11 @@ export default function RateTripScreen({ route, navigation }: Props) {
             </TouchableOpacity>
           ))}
         </View>
+        <Text style={styles.scoreLabel}>{SCORE_LABELS[score]}</Text>
 
         <TextInput
           style={styles.input}
-          placeholder="Comment (optional)"
+          placeholder="Share your experience (optional)"
           placeholderTextColor={colors.ink300}
           value={comment}
           onChangeText={setComment}
@@ -57,7 +78,7 @@ export default function RateTripScreen({ route, navigation }: Props) {
         />
 
         <TouchableOpacity style={styles.button} onPress={submit} disabled={submitting}>
-          {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Submit Rating</Text>}
+          {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Submit Feedback</Text>}
         </TouchableOpacity>
       </View>
     </View>
@@ -72,8 +93,17 @@ const styles = StyleSheet.create({
     padding: spacing.xxl,
     ...shadow.card,
   },
-  title: { fontFamily: fonts.extrabold, fontSize: 19, color: colors.ink900, marginBottom: spacing.xl, textAlign: "center" },
-  stars: { flexDirection: "row", justifyContent: "center", marginBottom: spacing.xl, gap: 8 },
+  title: { fontFamily: fonts.extrabold, fontSize: 19, color: colors.ink900, marginBottom: spacing.sm, textAlign: "center" },
+  subtitle: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.ink500,
+    textAlign: "center",
+    marginBottom: spacing.xl,
+  },
+  stars: { flexDirection: "row", justifyContent: "center", marginBottom: spacing.sm, gap: 8 },
+  scoreLabel: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink700, textAlign: "center", marginBottom: spacing.xl },
   input: {
     borderWidth: 1.5,
     borderColor: colors.border,

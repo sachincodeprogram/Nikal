@@ -5,13 +5,13 @@
 // A ride still open EXPIRE_AFTER_HOURS after departure is closed:
 //  - it had confirmed passengers (or was started) -> "completed": the trip is
 //    taken to have happened, as carpool apps commonly do, and the
-//    passengers are asked to rate the driver;
+//    passengers and driver are asked to rate each other;
 //  - nobody was confirmed -> "expired".
 // Requests the driver never answered are closed either way.
 import Booking from "../models/Booking.js";
 import Ride from "../models/Ride.js";
 import { endLiveTrip } from "./liveTrip.js";
-import { notifyRatePrompt, notifyRequestExpired } from "./tripNotifications.js";
+import { notifyRequestExpired, notifyTripFeedback } from "./tripNotifications.js";
 
 // Same as the end of the live-trip window: until then the trip may be under way.
 export const EXPIRE_AFTER_HOURS = 12;
@@ -25,7 +25,7 @@ export function closingStatus(rideStatus, confirmedCount) {
 export async function closeStaleRides(now = new Date()) {
   const cutoff = new Date(now.getTime() - EXPIRE_AFTER_HOURS * 3600_000);
   const stale = await Ride.find({ status: { $in: OPEN }, departureAt: { $lt: cutoff } })
-    .select("_id status from to departureAt")
+    .select("_id status from to departureAt driverId")
     .lean();
 
   const summary = { completed: 0, expired: 0, requestsClosed: 0 };
@@ -40,7 +40,7 @@ export async function closeStaleRides(now = new Date()) {
 
     if (status === "completed" && confirmed.length) {
       await Booking.updateMany({ rideId: ride._id, status: "confirmed" }, { status: "completed" });
-      notifyRatePrompt(ride, confirmed);
+      notifyTripFeedback(ride, confirmed);
     }
 
     const pending = await Booking.find({ rideId: ride._id, status: "pending" }).select("_id passengerId").lean();

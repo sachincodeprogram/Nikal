@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { useRefreshOnFocus } from "../utils/useRefreshOnFocus";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
@@ -46,7 +46,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
   const load = useCallback(() => {
     api.get("/bookings/mine").then(({ data }) => setBookings(data));
   }, []);
-  useFocusEffect(load);
+  useRefreshOnFocus(load);
 
   async function confirmCancel(payload: CancelPayload) {
     if (!cancelling) return;
@@ -91,7 +91,21 @@ export default function MyBookingsScreen({ navigation }: Props) {
               </View>
               <Text style={styles.meta}>
                 {when(ride?.departureAt)}
-                {driver?.name ? ` · ${driver.name}` : ""}
+                {driver?.name ? " · " : ""}
+                {driver?.name ? (
+                  <Text
+                    style={styles.nameLink}
+                    onPress={() => driver?._id && navigation.navigate("UserProfile", { userId: driver._id, name: driver.name })}
+                  >
+                    {driver.name}
+                  </Text>
+                ) : null}
+                {driver?.ratingCount ? (
+                  <Text>
+                    {"  "}
+                    <Text style={styles.star}>★</Text> {driver.avgRating.toFixed(1)}
+                  </Text>
+                ) : null}
               </Text>
 
               {item.pickup?.loc?.coordinates && ["pending", "confirmed"].includes(item.status) && (
@@ -144,6 +158,11 @@ export default function MyBookingsScreen({ navigation }: Props) {
                     <XIcon size={12} color={colors.danger} />
                     <Text style={styles.cancelText}>{item.status === "pending" ? "Request wapas lo" : "Booking cancel karo"}</Text>
                   </TouchableOpacity>
+                ) : item.status === "completed" && item.ratedByMe ? (
+                  <View style={styles.footerLink}>
+                    <CheckIcon size={12} color={colors.ink500} />
+                    <Text style={styles.ratedText}>Rated</Text>
+                  </View>
                 ) : item.status === "completed" ? (
                   <TouchableOpacity
                     style={styles.footerLink}
@@ -234,6 +253,9 @@ const styles = StyleSheet.create({
   dropText: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink700 },
   fareText: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.accentDark },
   cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
+  ratedText: { fontFamily: fonts.semibold, fontSize: 12.5, color: colors.ink500 },
+  nameLink: { color: colors.accentDark, textDecorationLine: "underline" },
+  star: { color: colors.amber },
   rateText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
   footerActions: { flexDirection: "row", gap: spacing.md, marginLeft: "auto" },
   iconBtn: { padding: 2 },

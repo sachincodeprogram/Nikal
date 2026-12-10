@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.sachincodeprogram.nikal",
-      "versionCode": 6,
+      "versionCode": 7,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",

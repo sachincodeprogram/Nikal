@@ -8,6 +8,7 @@ import Kyc from "./pages/Kyc";
 import { Bookings, Payouts, Reports, Rides } from "./pages/Lists";
 import Login from "./pages/Login";
 import Pricing from "./pages/Pricing";
+import Reviews from "./pages/Reviews";
 import UserDetail from "./pages/UserDetail";
 import Users from "./pages/Users";
 import { navigate, useRoute } from "./router";
@@ -21,6 +22,7 @@ const NAV: { path: string; label: string; icon: string; badge?: (s: Stats) => nu
   { path: "/users", label: "Users", icon: "☺", group: "Manage" },
   { path: "/rides", label: "Rides", icon: "➜" },
   { path: "/bookings", label: "Bookings", icon: "▣" },
+  { path: "/reviews", label: "Ratings & reviews", icon: "★" },
   { path: "/pricing", label: "Pricing", icon: "%" },
   { path: "/payouts", label: "Payouts", icon: "₹", badge: (s) => s.pendingPayouts.count },
 ];
@@ -61,6 +63,9 @@ export default function App() {
       break;
     case "/bookings":
       page = <Bookings />;
+      break;
+    case "/reviews":
+      page = <Reviews route={route} />;
       break;
     case "/pricing":
       page = <Pricing />;

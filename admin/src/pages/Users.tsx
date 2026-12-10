@@ -3,15 +3,36 @@ import { api } from "../api";
 import { useAuth } from "../auth";
 import { Avatar, Badge, ConfirmDialog, ListState, PageHeader, Pagination, RejectDialog, Tabs, useAction, usePaginated } from "../components/ui";
 import { contact, formatDate } from "../format";
+import { kycSteps } from "../kyc";
 import { BLOCK_REASONS } from "../reasons";
 import { navigate, Route } from "../router";
 import { User } from "../types";
 
 type Filter = "all" | "active" | "blocked";
+type KycFilter = "" | "complete" | "incomplete" | "no_phone";
+
+// Both KYC steps at a glance: the overall state, then each step.
+function KycCell({ u }: { u: User }) {
+  const k = kycSteps(u);
+  return (
+    <div className="kyc-cell">
+      {k.complete ? <Badge status="verified" label="complete" /> : <Badge status="pending" label={`KYC ${k.done}/2`} />}
+      <span className={k.phone ? "step ok" : "step"}>{k.phone ? "✓" : "✕"} Mobile OTP</span>
+      <span className={k.identity ? "step ok" : "step"}>
+        {k.identity ? "✓" : "✕"} ID{!k.identity && u.kyc?.status && u.kyc.status !== "unsubmitted" ? ` (${u.kyc.status})` : ""}
+      </span>
+    </div>
+  );
+}
 
 export default function Users({ route }: { route: Route }) {
   const { admin } = useAuth();
   const filter = (route.query.get("filter") as Filter) || "all";
+  const kyc = (route.query.get("kyc") as KycFilter) || "";
+  const go = (f: Filter, k: KycFilter) => {
+    const qs = new URLSearchParams({ ...(f !== "all" ? { filter: f } : {}), ...(k ? { kyc: k } : {}) }).toString();
+    navigate(qs ? `/users?${qs}` : "/users");
+  };
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   // Search after the admin stops typing, not on every key.
@@ -21,7 +42,7 @@ export default function Users({ route }: { route: Route }) {
   }, [search]);
 
   const banned = filter === "blocked" ? "true" : filter === "active" ? "false" : undefined;
-  const { data, loading, error, page, setPage, reload } = usePaginated<User>("/admin/users", { q, banned });
+  const { data, loading, error, page, setPage, reload } = usePaginated<User>("/admin/users", { q, banned, kyc });
   const run = useAction(reload);
   const [blocking, setBlocking] = useState<User | null>(null);
   const [unblocking, setUnblocking] = useState<User | null>(null);
@@ -45,11 +66,21 @@ export default function Users({ route }: { route: Route }) {
       />
       <Tabs
         value={filter}
-        onChange={(f) => navigate(f === "all" ? "/users" : `/users?filter=${f}`)}
+        onChange={(f) => go(f, kyc)}
         options={[
           { value: "all", label: "Sab users" },
           { value: "active", label: "Active" },
           { value: "blocked", label: "Blocked" },
+        ]}
+      />
+      <Tabs
+        value={kyc}
+        onChange={(k) => go(filter, k)}
+        options={[
+          { value: "", label: "KYC: sab" },
+          { value: "complete", label: "KYC complete" },
+          { value: "incomplete", label: "KYC incomplete" },
+          { value: "no_phone", label: "Mobile OTP baaki" },
         ]}
       />
       <ListState loading={loading && !data} error={error} empty={!!data && data.items.length === 0} />
@@ -92,7 +123,7 @@ export default function Users({ route }: { route: Route }) {
                       )}
                     </td>
                     <td>
-                      <Badge status={u.kyc?.status ?? "unsubmitted"} />
+                      <KycCell u={u} />
                     </td>
                     <td>
                       <Badge status={u.drivingLicence?.status ?? "unsubmitted"} />

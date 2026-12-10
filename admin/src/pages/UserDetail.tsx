@@ -5,7 +5,10 @@ import { Avatar, Badge, ConfirmDialog, Copyable, PhotoStrip, RejectDialog, useAc
 import { DOC_LABELS, formatDate, formatDateTime, timeAgo } from "../format";
 import { BLOCK_REASONS, KYC_REASONS, LICENCE_REASONS, VEHICLE_REASONS, VERIFIED_VIA } from "../reasons";
 import { navigate } from "../router";
-import { ReviewStatus, UserDetail as Detail, Vehicle } from "../types";
+import { Rating, ReviewStatus, UserDetail as Detail, Vehicle } from "../types";
+import { kycSteps } from "../kyc";
+import { Stars } from "../components/Stars";
+import { reviewDirection, tripLabel } from "./Reviews";
 
 type DetailVehicle = Omit<Vehicle, "userId">;
 
@@ -44,7 +47,7 @@ export default function UserDetail({ id }: { id: string }) {
   }
   if (!data) return <div className="state">Load ho raha hai…</div>;
 
-  const { user: u, vehicles, stats } = data;
+  const { user: u, vehicles, stats, reviewsReceived = [], reviewsGiven = [] } = data;
   const kyc = u.kyc;
   const dl = u.drivingLicence;
   const bannedBy = typeof u.bannedBy === "object" ? u.bannedBy : null;
@@ -53,7 +56,9 @@ export default function UserDetail({ id }: { id: string }) {
   const kycStatus: ReviewStatus = kyc?.status ?? "unsubmitted";
   const dlStatus: ReviewStatus = dlCoveredByKyc ? "verified" : dl?.status ?? "unsubmitted";
   const vehicleOk = vehicles.some((v) => v.verified);
-  const canDrive = kycStatus === "verified" && dlStatus === "verified" && vehicleOk;
+  const steps = kycSteps(u);
+  const phoneStatus: ReviewStatus = steps.phone ? "verified" : "unsubmitted";
+  const canDrive = steps.complete && dlStatus === "verified" && vehicleOk;
 
   return (
     <>
@@ -69,7 +74,11 @@ export default function UserDetail({ id }: { id: string }) {
               <div className="badge-row">
                 {u.banned ? <Badge status="banned" label="Blocked" /> : <Badge status="verified" label="Active" />}
                 {u.isAdmin && <span className="badge badge-info">Admin</span>}
-                {u.isVerified && <span className="badge badge-good">✓ KYC</span>}
+                {steps.complete ? (
+                  <span className="badge badge-good">✓ KYC complete</span>
+                ) : (
+                  <span className="badge badge-warn">KYC {steps.done}/2</span>
+                )}
               </div>
             </div>
 
@@ -155,13 +164,33 @@ export default function UserDetail({ id }: { id: string }) {
                 <strong>{stats.reportsAgainst}</strong>
                 <span>Reports</span>
               </div>
+              <div>
+                <strong>{u.ratingCount ?? 0}</strong>
+                <span>Reviews mile</span>
+              </div>
+              <div>
+                <strong>{stats.ratingsGiven ?? 0}</strong>
+                <span>Reviews diye</span>
+              </div>
             </div>
+          </section>
+
+          <section className="card">
+            <h2 className="aside-title">Booking kar sakta hai? (passenger)</h2>
+            <ul className="checklist">
+              <CheckItem ok={steps.phone} label="KYC 1 · Mobile OTP" status={phoneStatus} badge={steps.phone ? undefined : "not verified"} />
+              <CheckItem ok={steps.identity} label="KYC 2 · ID verification" status={kycStatus} />
+            </ul>
+            <p className={steps.complete ? "ready ready-yes" : "ready ready-no"}>
+              {steps.complete ? "✓ Ride book kar sakta hai" : "KYC complete hone tak booking nahi kar sakta"}
+            </p>
           </section>
 
           <section className="card">
             <h2 className="aside-title">Driver bana sakta hai?</h2>
             <ul className="checklist">
-              <CheckItem ok={kycStatus === "verified"} label="Identity (KYC)" status={kycStatus} />
+              <CheckItem ok={steps.phone} label="KYC 1 · Mobile OTP" status={phoneStatus} badge={steps.phone ? undefined : "not verified"} />
+              <CheckItem ok={steps.identity} label="KYC 2 · ID verification" status={kycStatus} />
               <CheckItem ok={dlStatus === "verified"} label="Driving licence" status={dlStatus} />
               <CheckItem
                 ok={vehicleOk}
@@ -177,8 +206,41 @@ export default function UserDetail({ id }: { id: string }) {
 
         {/* ---------- Right: documents to review ---------- */}
         <div className="detail-main">
+          <section className="card doc-section">
+            <div className="doc-head">
+              <div>
+                <h2>KYC</h2>
+                <span className="muted small">Mobile OTP + ID, dono zaroori — booking aur ride publish dono ke liye</span>
+              </div>
+              {steps.complete ? <Badge status="verified" label="complete" /> : <Badge status="pending" label={`${steps.done}/2 steps`} />}
+            </div>
+            <dl className="facts">
+              <div>
+                <dt>Step 1 · Mobile number (OTP)</dt>
+                <dd>
+                  {steps.phone ? (
+                    <>
+                      <Badge status="verified" /> <Copyable text={u.phone!} />
+                    </>
+                  ) : (
+                    <>
+                      <Badge status="unsubmitted" label="not verified" />{" "}
+                      <span className="muted small">User app me Profile → KYC se OTP verify karega</span>
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Step 2 · ID verification</dt>
+                <dd>
+                  <Badge status={kycStatus} /> <span className="muted small">Neeche documents dekho</span>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
           <DocSection
-            title="Identity (KYC)"
+            title="KYC Step 2 · ID verification"
             status={kycStatus}
             submittedAt={kyc?.submittedAt}
             empty={!kyc || kyc.status === "unsubmitted" ? "User ne abhi KYC submit nahi ki." : undefined}
@@ -272,6 +334,20 @@ export default function UserDetail({ id }: { id: string }) {
                 />
               </>
             )}
+          </DocSection>
+
+          <DocSection
+            title={`Reviews mile (${u.ratingCount ?? 0})${u.ratingCount ? ` · ★ ${u.avgRating.toFixed(1)}` : ""}`}
+            empty={reviewsReceived.length === 0 ? "Abhi tak kisi ne review nahi diya." : undefined}
+          >
+            <ReviewList items={reviewsReceived} who="from" />
+          </DocSection>
+
+          <DocSection
+            title={`Reviews diye (${stats.ratingsGiven ?? 0})`}
+            empty={reviewsGiven.length === 0 ? "Is user ne abhi tak koi review nahi diya." : undefined}
+          >
+            <ReviewList items={reviewsGiven} who="to" />
           </DocSection>
 
           <DocSection
@@ -399,6 +475,38 @@ export default function UserDetail({ id }: { id: string }) {
   );
 }
 
+// Latest reviews; `who` is the other person shown on each line.
+function ReviewList({ items, who }: { items: Rating[]; who: "from" | "to" }) {
+  return (
+    <ul className="review-list">
+      {items.map((r) => {
+        const other = who === "from" ? r.fromUser : r.toUser;
+        return (
+          <li key={r._id} className={r.stars <= 2 ? "low" : undefined}>
+            <div className="review-line">
+              <Stars value={r.stars} />
+              {other ? (
+                <button className="link" onClick={() => navigate(`/users/${other._id}`)}>
+                  {who === "from" ? "by " : "to "}
+                  {other.name}
+                </button>
+              ) : (
+                <span className="muted">Deleted user</span>
+              )}
+              <span className="muted small">{reviewDirection(r)}</span>
+              <span className="muted small push" title={formatDateTime(r.createdAt)}>
+                {timeAgo(r.createdAt)}
+              </span>
+            </div>
+            {r.comment?.trim() && <p className="review-text">“{r.comment.trim()}”</p>}
+            <span className="muted small">{tripLabel(r)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Breadcrumb({ name }: { name: string }) {
   return (
     <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -436,14 +544,14 @@ function DocSection({
   );
 }
 
-function CheckItem({ ok, label, status }: { ok: boolean; label: string; status: ReviewStatus }) {
+function CheckItem({ ok, label, status, badge }: { ok: boolean; label: string; status: ReviewStatus; badge?: string }) {
   return (
     <li className={ok ? "ok" : undefined}>
       <span className="check-mark" aria-hidden="true">
         {ok ? "✓" : status === "pending" ? "…" : status === "rejected" ? "✕" : "–"}
       </span>
       {label}
-      <Badge status={status} />
+      <Badge status={status} label={badge} />
     </li>
   );
 }

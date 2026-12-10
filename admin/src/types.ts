@@ -71,7 +71,25 @@ export interface Vehicle {
 export interface UserDetail {
   user: User;
   vehicles: Omit<Vehicle, "userId">[];
-  stats: { ridesPublished: number; bookingsAsPassenger: number; reportsAgainst: number };
+  stats: { ridesPublished: number; bookingsAsPassenger: number; reportsAgainst: number; ratingsGiven: number };
+  reviewsReceived: Rating[];
+  reviewsGiven: Rating[];
+}
+
+// Trip feedback: one person rating the other after a completed trip.
+export interface Rating {
+  _id: string;
+  fromUser: (Person & { photo?: string }) | null;
+  toUser: (Person & { photo?: string }) | null;
+  bookingId: {
+    _id: string;
+    passengerId: string;
+    driverId: string;
+    rideId: { from: Place; to: Place; departureAt: string } | null;
+  } | null;
+  stars: number;
+  comment?: string;
+  createdAt: string;
 }
 
 export interface Place {
@@ -150,6 +168,9 @@ export interface Stats {
   gmv: number;
   serviceFees: number;
   signupsByDay: { day: string; count: number }[];
+  kycComplete: number;
+  phoneUnverified: number;
+  ratings: { count: number; avg: number | null; low: number };
 }
 
 /* ---------- Pricing ---------- */

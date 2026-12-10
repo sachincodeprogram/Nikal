@@ -13,6 +13,7 @@ import {
   verifyDrivingLicence,
   listPayouts,
   listReports,
+  listRatings,
   listRides,
   listUsers,
   markPayoutPaid,
@@ -49,6 +50,7 @@ router.patch("/users/:id/verify-dl", verifyDrivingLicence);
 router.patch("/users/:id/reject-dl", rejectDrivingLicence);
 
 router.get("/rides", listRides);
+router.get("/ratings", listRatings);
 router.get("/pricing", getPricingSettings);
 router.patch("/pricing", updatePricingSettings);
 router.get("/pricing/rides", listRidePrices);

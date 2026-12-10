@@ -1515,3 +1515,106 @@ textarea {
   width: 100%;
   margin: 14px 0 8px;
 }
+
+/* ---------- KYC steps, ratings & reviews ---------- */
+
+.tile-link {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.tile-link:hover {
+  border-color: var(--accent);
+}
+.tile-link:hover .tile-sub {
+  color: var(--accent-dark);
+}
+
+.kyc-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.kyc-cell .step {
+  font-size: 12px;
+  color: var(--bad);
+  white-space: nowrap;
+}
+.kyc-cell .step.ok {
+  color: var(--good);
+}
+
+.stars {
+  color: #e09a1b;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.stars-off {
+  color: var(--border);
+}
+.stars-low {
+  color: var(--bad);
+}
+
+.row-alert td {
+  background: var(--bad-tint);
+}
+.review-comment {
+  max-width: 360px;
+  white-space: pre-wrap;
+}
+
+.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent-dark);
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.review-list li {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.review-list li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.review-list li.low .review-text {
+  color: var(--bad);
+}
+.review-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.review-line .push {
+  margin-left: auto;
+}
+.review-text {
+  margin: 0;
+  color: var(--ink-700);
+  white-space: pre-wrap;
+}
+.person-link {
+  flex-wrap: nowrap;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}

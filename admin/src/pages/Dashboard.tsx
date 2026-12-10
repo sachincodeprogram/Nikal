@@ -48,7 +48,19 @@ export default function Dashboard() {
       </section>
 
       <div className="tiles">
-        <Tile label="Total users" value={formatNum(stats.users)} sub={`${formatNum(stats.verifiedUsers)} verified`} />
+        <Tile label="Total users" value={formatNum(stats.users)} sub={`${formatNum(stats.verifiedUsers)} ID verified`} />
+        <Tile
+          label="KYC complete (Mobile OTP + ID)"
+          value={formatNum(stats.kycComplete)}
+          sub={`${formatNum(stats.phoneUnverified)} ka mobile verified nahi`}
+          to="/users?kyc=incomplete"
+        />
+        <Tile
+          label="Ratings & reviews"
+          value={stats.ratings.avg != null ? `★ ${stats.ratings.avg.toFixed(1)}` : "—"}
+          sub={`${formatNum(stats.ratings.count)} reviews · ${formatNum(stats.ratings.low)} low (1–2★)`}
+          to={stats.ratings.low ? "/reviews?filter=low" : "/reviews"}
+        />
         <Tile label="Chal rahi rides" value={formatNum(stats.activeRides)} sub={`${formatNum(stats.completedRides)} complete hui`} />
         <Tile label="Bookings" value={formatNum(stats.bookings)} sub="confirmed + completed" />
         <Tile label="Booking value" value={formatInr(stats.gmv)} sub={`${formatInr(stats.serviceFees)} service fee`} />
@@ -70,12 +82,19 @@ export default function Dashboard() {
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <div className="tile">
+function Tile({ label, value, sub, to }: { label: string; value: string; sub: string; to?: string }) {
+  const body = (
+    <>
       <span className="tile-label">{label}</span>
       <span className="tile-value">{value}</span>
       <span className="tile-sub">{sub}</span>
-    </div>
+    </>
+  );
+  return to ? (
+    <button className="tile tile-link" onClick={() => navigate(to)}>
+      {body}
+    </button>
+  ) : (
+    <div className="tile">{body}</div>
   );
 }

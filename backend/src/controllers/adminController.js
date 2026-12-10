@@ -1,5 +1,6 @@
 import Booking from "../models/Booking.js";
 import Payout from "../models/Payout.js";
+import Rating from "../models/Rating.js";
 import Report from "../models/Report.js";
 import Ride from "../models/Ride.js";
 import User from "../models/User.js";
@@ -11,6 +12,28 @@ import { paginate, paginationParams } from "../utils/pagination.js";
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// KYC is complete when both steps are done (see services/verification.js):
+// an OTP-verified mobile number (`phone` is only ever set from one) and a
+// verified ID. These filters let the admin find users by KYC state.
+const HAS_PHONE = { phone: { $exists: true, $nin: [null, ""] } };
+const NO_PHONE = { $or: [{ phone: { $exists: false } }, { phone: null }, { phone: "" }] };
+const KYC_FILTERS = {
+  complete: { ...HAS_PHONE, "kyc.status": "verified" },
+  incomplete: { $or: [...NO_PHONE.$or, { "kyc.status": { $ne: "verified" } }] },
+  no_phone: NO_PHONE,
+};
+
+// Booking → which side wrote a rating, and the trip it was for.
+const RATING_POPULATE = [
+  { path: "fromUser", select: "name phone email photo" },
+  { path: "toUser", select: "name phone email photo" },
+  {
+    path: "bookingId",
+    select: "passengerId driverId rideId pickup drop",
+    populate: { path: "rideId", select: "from to departureAt" },
+  },
+];
 
 // Everything the admin dashboard's tiles and signup chart need, in one call.
 export const getStats = asyncHandler(async (req, res) => {
@@ -35,6 +58,9 @@ export const getStats = asyncHandler(async (req, res) => {
     pendingPayouts,
     revenue,
     signups,
+    kycComplete,
+    phoneUnverified,
+    ratingSummary,
   ] = await Promise.all([
     User.countDocuments(),
     User.countDocuments({ isVerified: true }),
@@ -53,6 +79,18 @@ export const getStats = asyncHandler(async (req, res) => {
     User.aggregate([
       { $match: { createdAt: { $gte: since } } },
       { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "Asia/Kolkata" } }, count: { $sum: 1 } } },
+    ]),
+    User.countDocuments(KYC_FILTERS.complete),
+    User.countDocuments(KYC_FILTERS.no_phone),
+    Rating.aggregate([
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          avg: { $avg: "$stars" },
+          low: { $sum: { $cond: [{ $lte: ["$stars", 2] }, 1, 0] } },
+        },
+      },
     ]),
   ]);
 
@@ -73,6 +111,13 @@ export const getStats = asyncHandler(async (req, res) => {
     gmv: revenue[0]?.gmv ?? 0,
     serviceFees: revenue[0]?.fees ?? 0,
     signupsByDay,
+    kycComplete,
+    phoneUnverified,
+    ratings: {
+      count: ratingSummary[0]?.count ?? 0,
+      avg: ratingSummary[0]?.avg ?? null,
+      low: ratingSummary[0]?.low ?? 0,
+    },
   });
 });
 
@@ -99,13 +144,23 @@ export const getUserDetail = asyncHandler(async (req, res) => {
   const user = await User.findById(id).populate("bannedBy", "name email phone");
   if (!user) return res.status(404).json({ message: "User not found" });
 
-  const [vehicles, ridesPublished, bookingsAsPassenger, reportsAgainst] = await Promise.all([
-    Vehicle.find({ userId: id }).sort({ createdAt: -1 }),
-    Ride.countDocuments({ driverId: id }),
-    Booking.countDocuments({ passengerId: id }),
-    Report.countDocuments({ reportedId: id }),
-  ]);
-  res.json({ user, vehicles, stats: { ridesPublished, bookingsAsPassenger, reportsAgainst } });
+  const [vehicles, ridesPublished, bookingsAsPassenger, reportsAgainst, reviewsReceived, reviewsGiven, ratingsGiven] =
+    await Promise.all([
+      Vehicle.find({ userId: id }).sort({ createdAt: -1 }),
+      Ride.countDocuments({ driverId: id }),
+      Booking.countDocuments({ passengerId: id }),
+      Report.countDocuments({ reportedId: id }),
+      Rating.find({ toUser: id }).sort({ createdAt: -1 }).limit(20).populate(RATING_POPULATE).lean(),
+      Rating.find({ fromUser: id }).sort({ createdAt: -1 }).limit(20).populate(RATING_POPULATE).lean(),
+      Rating.countDocuments({ fromUser: id }),
+    ]);
+  res.json({
+    user,
+    vehicles,
+    stats: { ridesPublished, bookingsAsPassenger, reportsAgainst, ratingsGiven },
+    reviewsReceived,
+    reviewsGiven,
+  });
 });
 
 export const dismissReport = asyncHandler(async (req, res) => {
@@ -115,12 +170,13 @@ export const dismissReport = asyncHandler(async (req, res) => {
 });
 
 export const listUsers = asyncHandler(async (req, res) => {
-  const { kycStatus, banned } = req.query;
+  const { kycStatus, banned, kyc } = req.query;
   // Escaped: an admin typing "+91" must not hit a regex syntax error.
   const q = req.query.q ? new RegExp(escapeRegex(String(req.query.q)), "i") : null;
   const filter = {
     ...(q ? { $or: [{ name: q }, { phone: q }, { email: q }] } : {}),
     ...(kycStatus ? { "kyc.status": kycStatus } : {}),
+    ...(KYC_FILTERS[kyc] ? { $and: [KYC_FILTERS[kyc]] } : {}),
     // Older accounts have no `banned` field at all, so "not banned" is $ne.
     ...(banned === "true" ? { banned: true } : banned === "false" ? { banned: { $ne: true } } : {}),
   };
@@ -264,6 +320,18 @@ export const banUser = asyncHandler(async (req, res) => {
     body: `${reason}. Sawal ho to Nikal support se sampark karein.`,
     data: { type: "account_blocked" },
   });
+});
+
+// All trip feedback (both directions), newest first. `stars=low` is 1–2★,
+// `withComment=true` only reviews that have written feedback.
+export const listRatings = asyncHandler(async (req, res) => {
+  const { stars, withComment } = req.query;
+  const filter = {
+    ...(stars === "low" ? { stars: { $lte: 2 } } : /^[1-5]$/.test(String(stars ?? "")) ? { stars: Number(stars) } : {}),
+    ...(withComment === "true" ? { comment: { $exists: true, $nin: [null, ""] } } : {}),
+  };
+  const result = await paginate(Rating, filter, { ...paginationParams(req), populate: RATING_POPULATE });
+  res.json(result);
 });
 
 export const listRides = asyncHandler(async (req, res) => {

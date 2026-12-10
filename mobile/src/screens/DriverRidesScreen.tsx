@@ -251,6 +251,22 @@ export default function DriverRidesScreen({ navigation }: Props) {
           const pending = (item.bookings ?? []).filter((b) => b.status === "pending");
           const confirmed = (item.bookings ?? []).filter((b) => b.status === "confirmed");
           const completed = (item.bookings ?? []).filter((b) => b.status === "completed");
+          // One row per passenger, however many bookings they held: they are
+          // rated once per trip, and the server treats all their bookings on
+          // this ride as one.
+          const riders = [
+            ...completed
+              .reduce((m, b) => {
+                const id = String((b.passengerId as User | undefined)?._id ?? b.passengerId);
+                const r = m.get(id);
+                if (r) {
+                  r.seats += b.seats;
+                  r.rated = r.rated || !!b.ratedByMe;
+                } else m.set(id, { booking: b, seats: b.seats, rated: !!b.ratedByMe });
+                return m;
+              }, new Map<string, { booking: Booking; seats: number; rated: boolean }>())
+              .values(),
+          ];
           const pill = STATUS_PILL[item.status] ?? STATUS_PILL.active;
           const points = ridePickupPoints(item);
           const pickupOf = (b: Booking) => {
@@ -380,16 +396,16 @@ export default function DriverRidesScreen({ navigation }: Props) {
               {completed.length > 0 && (
                 <>
                   <View style={styles.hr} />
-                  <Text style={styles.sectionLabel}>{completed.every((b) => b.ratedByMe) ? "Passengers" : "Rate your passengers"}</Text>
-                  {completed.map((b) => {
+                  <Text style={styles.sectionLabel}>{riders.every((r) => r.rated) ? "Passengers" : "Rate your passengers"}</Text>
+                  {riders.map(({ booking: b, seats, rated }) => {
                     const passenger = b.passengerId as User | undefined;
                     return (
                       <View key={b._id} style={styles.requestRow}>
-                        <Text style={[styles.requestName, { flex: 1 }]} numberOfLines={1}>
+                        <Text style={[styles.requestName, { flex: 1 }]} numberOfLines={2}>
                           <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
-                          {ratingOf(passenger)} · {seatsText(b.seats)}
+                          {ratingOf(passenger)} · {seatsText(seats)}
                         </Text>
-                        {b.ratedByMe ? (
+                        {rated ? (
                           <View style={styles.ratedPill}>
                             <CheckIcon size={11} color={colors.ink500} />
                             <Text style={styles.ratedText}>Rated</Text>

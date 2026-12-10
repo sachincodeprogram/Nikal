@@ -266,7 +266,8 @@ export const getPublicProfile = asyncHandler(async (req, res) => {
 
   const [ridesDriven, tripsTaken, breakdownRows, ratings] = await Promise.all([
     Ride.countDocuments({ driverId: user._id, status: "completed" }),
-    Booking.countDocuments({ passengerId: user._id, status: "completed" }),
+    // Trips, not bookings: several bookings on one ride are one trip.
+    Booking.distinct("rideId", { passengerId: user._id, status: "completed" }).then((ids) => ids.length),
     Rating.aggregate([{ $match: { toUser: user._id } }, { $group: { _id: "$stars", n: { $sum: 1 } } }]),
     Rating.find({ toUser: user._id })
       .sort({ createdAt: -1 })

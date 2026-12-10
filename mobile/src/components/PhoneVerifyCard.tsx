@@ -35,6 +35,27 @@ function toE164(input: string): string | null {
   return null;
 }
 
+// Firebase's own messages are technical; say what happened and what to do.
+function sendErrorMessage(err: any): string {
+  switch (err?.code) {
+    case "auth/invalid-phone-number":
+      return "This mobile number is not valid. Please check it and try again.";
+    case "auth/too-many-requests":
+      return "Too many OTP requests from this device. Please wait a while and try again.";
+    case "auth/quota-exceeded":
+      return "We cannot send OTPs right now (daily SMS limit reached). Please try again later.";
+    case "auth/billing-not-enabled":
+    case "auth/operation-not-allowed":
+      return "OTP by SMS is not available right now. Please contact Nikal support.";
+    case "auth/captcha-check-failed":
+      return "The \"I'm not a robot\" check failed. Please try again.";
+    case "auth/network-request-failed":
+      return "No internet connection. Please check your network and try again.";
+  }
+  if (/cancel/i.test(err?.message ?? "")) return "You closed the \"I'm not a robot\" check. Tap Send OTP and complete it to get the code.";
+  return `${err?.message ?? "Please try again in a moment."}${err?.code ? ` (${err.code})` : ""}`;
+}
+
 function maskPhone(phone: string) {
   return phone.length > 6 ? `${phone.slice(0, 3)} ${phone.slice(3, -4).replace(/\d/g, "•")}${phone.slice(-4)}` : phone;
 }
@@ -72,7 +93,8 @@ export default function PhoneVerifyCard() {
       setSentTo(e164);
       setCode("");
     } catch (err: any) {
-      Alert.alert("Could not send OTP", err?.message ?? "Please try again in a moment.");
+      console.warn("[otp] send failed", err?.code, err?.message);
+      Alert.alert("Could not send OTP", sendErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -109,7 +131,7 @@ export default function PhoneVerifyCard() {
 
   return (
     <View>
-      <FirebaseRecaptchaVerifierModal ref={recaptcha} firebaseConfig={firebaseConfig} />
+      <FirebaseRecaptchaVerifierModal ref={recaptcha} firebaseConfig={firebaseConfig} attemptInvisibleVerification title="Security check" cancelLabel="Close" />
       <Text style={styles.helper}>We will send a one-time password (OTP) to your mobile number.</Text>
 
       {!confirmation ? (

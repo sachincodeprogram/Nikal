@@ -329,7 +329,7 @@ export default function ProfileScreen() {
                 <Text style={styles.name}>{user?.name}</Text>
                 {kycMissing.length === 0 && <ShieldCheckIcon size={16} color={colors.accent} />}
               </View>
-              <Text style={styles.phone}>{user?.phone ?? user?.email}</Text>
+              <Text style={styles.phone}>{user?.email || user?.phone}</Text>
               <View style={styles.ratingRow}>
                 <StarIcon size={14} />
                 <Text style={styles.ratingText}>

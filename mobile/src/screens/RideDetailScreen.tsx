@@ -30,6 +30,7 @@ import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { placeLat, placeLng, Ride, RideStop, RideStops, User, Vehicle } from "../types";
 import RideMap from "../components/RideMap";
 import { formatTime, openDirections, pickupTime, ridePickupPoints, routeLine, toLatLng } from "../utils/geo";
+import { KeyboardScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RideDetail">;
 
@@ -208,7 +209,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.container}>
+      <KeyboardScroll contentContainerStyle={styles.container}>
         <View style={styles.card}>
           <View style={styles.connector} />
           <View style={styles.routeRow}>
@@ -481,7 +482,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
           </View>
         </View>
 
-      </ScrollView>
+      </KeyboardScroll>
 
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, spacing.xxl) }]}>
         {fare != null && selected && dropStop ? (

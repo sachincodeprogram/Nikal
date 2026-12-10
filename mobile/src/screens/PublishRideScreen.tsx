@@ -22,6 +22,7 @@ import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Vehicle } from "../types";
 import { dateChoices, departureFor } from "../utils/dates";
 import { formatDistance, pickupOffRouteBy, routeLine } from "../utils/geo";
+import { KeyboardScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PublishRide">;
 
@@ -50,26 +51,29 @@ const DATE_CHOICE_COUNT = 21;
 const PRICE_STEP = 10;
 const MIN_PRICE = 20;
 
-export default function PublishRideScreen({ navigation }: Props) {
+export default function PublishRideScreen({ navigation, route: navRoute }: Props) {
+  // Set when the driver taps "Ride again" on a finished ride: everything is
+  // filled in from that ride, and only the date(s) still need choosing.
+  const repeat = navRoute.params?.repeat;
   const { user } = useFreshUser();
   const kycMissing = missingKycSteps(user);
   const insets = useSafeAreaInsets();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [vehicleId, setVehicleId] = useState<string | undefined>();
-  const [from, setFrom] = useState<Place | null>(null);
-  const [to, setTo] = useState<Place | null>(null);
+  const [vehicleId, setVehicleId] = useState<string | undefined>(repeat?.vehicleId);
+  const [from, setFrom] = useState<Place | null>(repeat?.from ?? null);
+  const [to, setTo] = useState<Place | null>(repeat?.to ?? null);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [hour, setHour] = useState(8);
-  const [minute, setMinute] = useState(0);
-  const [seatsTotal, setSeatsTotal] = useState(2);
-  const [pricePerSeat, setPricePerSeat] = useState(0);
+  const [hour, setHour] = useState(repeat?.hour ?? 8);
+  const [minute, setMinute] = useState(repeat?.minute ?? 0);
+  const [seatsTotal, setSeatsTotal] = useState(repeat?.seatsTotal ?? 2);
+  const [pricePerSeat, setPricePerSeat] = useState(repeat?.pricePerSeat ?? 0);
   const [priceSuggestion, setPriceSuggestion] = useState<PriceSuggestion | null>(null);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
-  const [priceTouched, setPriceTouched] = useState(false);
-  const [autoConfirm, setAutoConfirm] = useState(true);
+  const [priceTouched, setPriceTouched] = useState(!!repeat);
+  const [autoConfirm, setAutoConfirm] = useState(repeat ? repeat.approval === "auto" : true);
   const [submitting, setSubmitting] = useState(false);
-  const [pickupPoints, setPickupPoints] = useState<DraftPickupPoint[]>([]);
-  const [waitMin, setWaitMin] = useState(3);
+  const [pickupPoints, setPickupPoints] = useState<DraftPickupPoint[]>(repeat?.pickupPoints ?? []);
+  const [waitMin, setWaitMin] = useState(repeat?.waitMin ?? 3);
   // null: picker closed; -1: adding a new point; otherwise the index being edited.
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
@@ -107,7 +111,8 @@ export default function PublishRideScreen({ navigation }: Props) {
   useEffect(() => {
     api.get("/vehicles").then(({ data }) => {
       setVehicles(data);
-      if (data[0]) setVehicleId(data[0]._id);
+      // Keep the repeated ride's vehicle if the driver still has it.
+      setVehicleId((cur) => (cur && data.some((v: Vehicle) => v._id === cur) ? cur : data[0]?._id));
     });
   }, []);
 
@@ -265,11 +270,22 @@ export default function PublishRideScreen({ navigation }: Props) {
       : styles.badgeTextNeutral;
 
   return (
-    <ScrollView
+    <KeyboardScroll
       style={styles.screen}
-      keyboardShouldPersistTaps="handled"
       contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.xxxl }]}
     >
+      {repeat && (
+        <View style={styles.repeatNotice}>
+          <CalendarIcon size={20} color={colors.accentDark} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.repeatNoticeTitle}>Same ride, nayi date</Text>
+            <Text style={styles.kycNoticeText}>
+              {repeat.from.name} → {repeat.to.name} ki saari details bhar di gayi hain. Neeche nayi date chuno; time, seats ya
+              price chaho to badal sakte ho.
+            </Text>
+          </View>
+        </View>
+      )}
       {kycMissing.length > 0 && (
         <TouchableOpacity style={styles.kycNotice} onPress={() => navigation.navigate("Profile")} activeOpacity={0.85}>
           <IdCardIcon size={20} color={colors.amberDark} />
@@ -317,7 +333,7 @@ export default function PublishRideScreen({ navigation }: Props) {
             <PinIcon size={15} color={colors.accentDark} />
           </View>
           <View style={{ flex: 1 }}>
-            <LocationAutocomplete placeholder="From (jagah ka naam)" onSelect={setFrom} />
+            <LocationAutocomplete placeholder="From (jagah ka naam)" initialValue={repeat?.from.name} onSelect={setFrom} />
           </View>
         </View>
 
@@ -328,7 +344,7 @@ export default function PublishRideScreen({ navigation }: Props) {
             <PinIcon size={15} color={colors.ink700} />
           </View>
           <View style={{ flex: 1 }}>
-            <LocationAutocomplete placeholder="To (jagah ka naam)" onSelect={setTo} />
+            <LocationAutocomplete placeholder="To (jagah ka naam)" initialValue={repeat?.to.name} onSelect={setTo} />
           </View>
         </View>
       </View>
@@ -594,7 +610,7 @@ export default function PublishRideScreen({ navigation }: Props) {
           </>
         )}
       </TouchableOpacity>
-    </ScrollView>
+    </KeyboardScroll>
   );
 }
 
@@ -610,6 +626,17 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     marginBottom: spacing.lg,
   },
+  repeatNotice: {
+    flexDirection: "row",
+    gap: spacing.md,
+    backgroundColor: colors.accentTint,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+  },
+  repeatNoticeTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.accentDark, marginBottom: 3 },
   kycNoticeTitle: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.amberDark, marginBottom: 3 },
   kycNoticeText: { fontFamily: fonts.semibold, fontSize: 12.5, lineHeight: 18, color: colors.ink700 },
   container: { padding: spacing.xl, paddingBottom: spacing.xxxl },

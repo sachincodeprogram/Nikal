@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, fonts, radii, spacing } from "../theme";
+import { KeyboardLift } from "./KeyboardAware";
 import { CancelKind, isLateCancel, LATE_CANCEL_HOURS, NOTE_MAX, OTHER_NOTE_MIN, reasonsFor } from "../utils/cancellation";
 import { ClockIcon, XIcon } from "./icons";
 
@@ -70,7 +70,7 @@ export default function CancelSheet(props: Props) {
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={busy ? undefined : onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <KeyboardLift style={styles.overlay}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={busy ? undefined : onClose} />
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.sm }]}>
           <View style={styles.grabber} />
@@ -167,7 +167,7 @@ export default function CancelSheet(props: Props) {
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

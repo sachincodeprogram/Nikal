@@ -13,6 +13,7 @@ import CancellationInfo from "../components/CancellationInfo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Booking, BookingStatus, Ride, User } from "../types";
+import { keyboardAwareScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "MyBookings">;
 
@@ -70,6 +71,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
   return (
     <>
       <FlatList
+        renderScrollComponent={keyboardAwareScroll}
         style={styles.list}
         contentContainerStyle={styles.listContent}
         data={bookings}

@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { api } from "../api/client";
 import { colors, fonts, radii, spacing } from "../theme";
+import { KeyboardLift } from "./KeyboardAware";
 import { BlockIcon, ReportIcon } from "./icons";
 
 interface Props {
@@ -71,6 +72,7 @@ export default function UserActionsSheet({ visible, onClose, targetUserId, targe
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+      <KeyboardLift style={{ flex: 1 }}>
       <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={close}>
         <TouchableOpacity activeOpacity={1} style={styles.sheet} onPress={() => {}}>
           {mode === "menu" ? (
@@ -110,6 +112,7 @@ export default function UserActionsSheet({ visible, onClose, targetUserId, targe
           )}
         </TouchableOpacity>
       </TouchableOpacity>
+      </KeyboardLift>
     </Modal>
   );
 }

@@ -2,7 +2,6 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useRef, useState } from "react";
 import {
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
@@ -19,6 +18,7 @@ import { useAuth } from "../context/AuthContext";
 import { useUnread } from "../context/UnreadContext";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, spacing } from "../theme";
+import { KeyboardLift } from "../components/KeyboardAware";
 import { Message } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Chat">;
@@ -86,11 +86,7 @@ export default function ChatScreen({ route }: Props) {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={insets.top}
-    >
+    <KeyboardLift style={styles.screen} keyboardVerticalOffset={insets.top}>
       <FlatList
         ref={listRef}
         style={styles.list}
@@ -131,7 +127,7 @@ export default function ChatScreen({ route }: Props) {
           <SendIcon size={17} color={colors.white} />
         </TouchableOpacity>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardLift>
   );
 }
 

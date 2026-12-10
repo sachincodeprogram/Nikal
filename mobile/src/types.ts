@@ -117,6 +117,45 @@ export interface Ride {
   bookings?: Booking[]; // present only on /rides/mine
 }
 
+// A finished ride's details, used to publish the same ride again on new
+// date(s). Coordinates are plain lat/lng here.
+export interface RideTemplate {
+  vehicleId?: string;
+  from: { name: string; lat: number; lng: number };
+  to: { name: string; lat: number; lng: number };
+  hour: number;
+  minute: number;
+  seatsTotal: number;
+  pricePerSeat: number;
+  approval: ApprovalMode;
+  pickupPoints: { name: string; note?: string; lat: number; lng: number; offsetMin: number }[];
+  waitMin?: number;
+}
+
+export function rideTemplate(ride: Ride): RideTemplate {
+  const at = new Date(ride.departureAt);
+  const place = (p: GeoPlace) => ({ name: p.name, lat: p.loc.coordinates[1], lng: p.loc.coordinates[0] });
+  const vehicle = ride.vehicleId as string | Vehicle | undefined;
+  return {
+    vehicleId: typeof vehicle === "string" ? vehicle : vehicle?._id,
+    from: place(ride.from),
+    to: place(ride.to),
+    hour: at.getHours(),
+    minute: at.getMinutes(),
+    seatsTotal: ride.seatsTotal,
+    pricePerSeat: ride.pricePerSeat,
+    approval: ride.approval,
+    pickupPoints: (ride.pickupPoints ?? []).map((p) => ({
+      name: p.name,
+      ...(p.note ? { note: p.note } : {}),
+      lat: p.loc.coordinates[1],
+      lng: p.loc.coordinates[0],
+      offsetMin: p.offsetMin,
+    })),
+    waitMin: ride.waitMin,
+  };
+}
+
 export type BookingStatus = "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
 
 // Where a passenger can get on and off a ride, and the seat fare between

@@ -18,6 +18,7 @@ import { CheckIcon, SearchIcon } from "../components/icons";
 import PaginationBar from "../components/PaginationBar";
 import { colors, fonts, radii, spacing } from "../theme";
 import { KycStatus, Paginated, User } from "../types";
+import { keyboardAwareScroll } from "../components/KeyboardAware";
 
 const DOC_LABELS: Record<string, string> = {
   aadhaar: "Aadhaar",
@@ -161,6 +162,7 @@ export default function AdminUsersScreen() {
         <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xxl }} />
       ) : (
         <FlatList
+          renderScrollComponent={keyboardAwareScroll}
           data={data?.items ?? []}
           keyExtractor={(u) => u._id}
           contentContainerStyle={styles.listContent}

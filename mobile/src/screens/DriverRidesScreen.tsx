@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { api } from "../api/client";
-import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
+import { CalendarIcon, ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
 import UnreadBadge from "../components/UnreadBadge";
 import { useUnread } from "../context/UnreadContext";
@@ -18,7 +18,7 @@ import CancelSheet, { CancelPayload } from "../components/CancelSheet";
 import CancellationInfo from "../components/CancellationInfo";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
-import { Booking, PickupPoint, Ride, User } from "../types";
+import { Booking, PickupPoint, Ride, User, rideTemplate } from "../types";
 import RideMap from "../components/RideMap";
 import {
   formatTime,
@@ -30,6 +30,7 @@ import {
   routeLine,
   toLatLng,
 } from "../utils/geo";
+import { keyboardAwareScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DriverRides">;
 
@@ -45,6 +46,8 @@ function seatsText(n: number) {
 }
 
 const OPEN_RIDE = ["active", "full", "started"];
+// Rides that are over: the driver can publish the same ride again on new dates.
+const ENDED_RIDE = ["completed", "expired", "cancelled"];
 
 // Index of the pickup point a booking boards at. Bookings made before pickup
 // points existed have no pickupPointId and board at the start (point 0).
@@ -243,6 +246,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
   return (
     <>
       <FlatList
+        renderScrollComponent={keyboardAwareScroll}
         style={styles.list}
         contentContainerStyle={styles.listContent}
         data={rides}
@@ -471,6 +475,17 @@ export default function DriverRidesScreen({ navigation }: Props) {
                 );
               })()}
 
+              {ENDED_RIDE.includes(item.status) && (
+                <TouchableOpacity
+                  style={styles.againBtn}
+                  onPress={() => navigation.navigate("PublishRide", { repeat: rideTemplate(item) })}
+                  accessibilityRole="button"
+                >
+                  <CalendarIcon size={15} color={colors.accentDark} />
+                  <Text style={styles.againText}>Ride again (nayi date chuno)</Text>
+                </TouchableOpacity>
+              )}
+
               {OPEN_RIDE.includes(item.status) && (
                 <>
                   <View style={styles.hr} />
@@ -586,6 +601,19 @@ const styles = StyleSheet.create({
   planNumTextBusy: { color: colors.white },
   navBtn: { paddingVertical: 7, paddingHorizontal: 11, borderRadius: 10, backgroundColor: colors.blueTint },
   navText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.blue },
+  againBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentTint,
+  },
+  againText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.accentDark },
   liveBtn: {
     flexDirection: "row",
     alignItems: "center",

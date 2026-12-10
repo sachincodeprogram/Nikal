@@ -20,6 +20,7 @@ import { ArrowRightIcon, BikeIcon, CarIcon, GoogleIcon, PhoneIcon, RouteMarkIcon
 import { auth, firebaseConfig, googleWebClientId } from "../config/firebase";
 import { useAuth } from "../context/AuthContext";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
+import { KeyboardScroll } from "../components/KeyboardAware";
 
 // webClientId here (not the Android client) is required by the native SDK
 // too — it's what identifies this app to Firebase so the resulting idToken
@@ -116,7 +117,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardScroll style={styles.container} contentContainerStyle={{ flexGrow: 1 }}>
       <FirebaseRecaptchaVerifierModal ref={recaptchaVerifier} firebaseConfig={firebaseConfig} />
 
       <View style={styles.blobLarge} />
@@ -223,7 +224,7 @@ export default function LoginScreen() {
         <ShieldCheckIcon size={15} color={colors.accent} />
         <Text style={styles.trustText}>Verified drivers, every ride</Text>
       </View>
-    </View>
+    </KeyboardScroll>
   );
 }
 

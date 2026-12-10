@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, Region } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
+import { KeyboardLift } from "./KeyboardAware";
 import { formatDistance, LatLng, pickupOffRouteBy, suggestedPickupOffsetMin } from "../utils/geo";
 import { ClockIcon, PinIcon, XIcon } from "./icons";
 import LocationAutocomplete from "./LocationAutocomplete";
@@ -119,7 +119,7 @@ export default function PickupPointPicker({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardLift style={styles.screen}>
         <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.headerRow}>
             <Text style={styles.title}>{initial ? "Pickup point badlo" : "Pickup point lagao"}</Text>
@@ -234,7 +234,7 @@ export default function PickupPointPicker({
             <Text style={styles.saveText}>Pickup point save karo</Text>
           </TouchableOpacity>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardLift>
     </Modal>
   );
 }

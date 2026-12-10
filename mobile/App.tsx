@@ -9,6 +9,7 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import SplashOverlay from "./src/components/SplashOverlay";
 import { AuthProvider } from "./src/context/AuthContext";
@@ -41,6 +42,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      <KeyboardProvider>
       {fontsLoaded && (
         <AuthProvider>
           <UnreadProvider>
@@ -56,6 +58,7 @@ export default function App() {
         </AuthProvider>
       )}
       {showSplash && <SplashOverlay onFinish={() => setShowSplash(false)} />}
+      </KeyboardProvider>
     </SafeAreaProvider>
   );
 }

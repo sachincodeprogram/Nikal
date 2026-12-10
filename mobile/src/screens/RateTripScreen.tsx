@@ -13,6 +13,7 @@ import { api } from "../api/client";
 import { StarIcon } from "../components/icons";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
+import { KeyboardScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RateTrip">;
 
@@ -51,7 +52,7 @@ export default function RateTripScreen({ route, navigation }: Props) {
   }
 
   return (
-    <View style={styles.container}>
+    <KeyboardScroll style={styles.scroll} contentContainerStyle={styles.container}>
       <View style={styles.card}>
         <Text style={styles.title}>How was your trip?</Text>
         <Text style={styles.subtitle}>
@@ -81,12 +82,13 @@ export default function RateTripScreen({ route, navigation }: Props) {
           {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Submit Feedback</Text>}
         </TouchableOpacity>
       </View>
-    </View>
+    </KeyboardScroll>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg, padding: spacing.xl, justifyContent: "center" },
+  scroll: { flex: 1, backgroundColor: colors.bg },
+  container: { flexGrow: 1, padding: spacing.xl, justifyContent: "center" },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radii.xxl,

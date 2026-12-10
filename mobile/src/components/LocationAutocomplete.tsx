@@ -8,14 +8,15 @@ export type Place = { name: string; lat: number; lng: number };
 
 type Props = {
   placeholder: string;
+  initialValue?: string; // text shown before anything is typed (e.g. a prefilled place)
   onSelect: (place: Place) => void;
 };
 
 // Address search box backed by the backend's /places proxy (Google Places
 // Autocomplete + Details) — lets the user type an address and pick it from
 // a dropdown instead of entering lat/lng by hand.
-export default function LocationAutocomplete({ placeholder, onSelect }: Props) {
-  const [query, setQuery] = useState("");
+export default function LocationAutocomplete({ placeholder, initialValue, onSelect }: Props) {
+  const [query, setQuery] = useState(initialValue ?? "");
   const [predictions, setPredictions] = useState<Prediction[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);

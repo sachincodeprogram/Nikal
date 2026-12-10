@@ -29,6 +29,7 @@ import { useFreshUser } from "../utils/useFreshUser";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { KycDocType, Vehicle, VehicleType } from "../types";
 import { captureAndUploadSelfie, pickAndUploadImage } from "../utils/uploadImage";
+import { keyboardAwareScroll } from "../components/KeyboardAware";
 
 // UIDAI's own site, where anyone can download a masked e-Aadhaar.
 const MASKED_AADHAAR_URL = "https://myaadhaar.uidai.gov.in/";
@@ -298,6 +299,7 @@ export default function ProfileScreen() {
   return (
     <>
     <FlatList
+      renderScrollComponent={keyboardAwareScroll}
       style={styles.list}
       // Keep the last item ("Add Vehicle") clear of the Android nav bar.
       contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom, spacing.xxl) + spacing.xxxl }]}

@@ -25,7 +25,7 @@ import RideDetailScreen from "../screens/RideDetailScreen";
 import RideResultsScreen from "../screens/RideResultsScreen";
 import SearchScreen from "../screens/SearchScreen";
 import { colors, fonts } from "../theme";
-import { Ride } from "../types";
+import { Ride, RideTemplate } from "../types";
 
 // Where the passenger searched to: offered as a place to get off.
 export type SearchPlace = { name: string; lat: number; lng: number };
@@ -36,7 +36,7 @@ export type RootStackParamList = {
   Search: undefined;
   RideResults: { rides: Ride[]; dropTo?: SearchPlace; query?: Record<string, string | number> };
   RideDetail: { rideId: string; preferPickupId?: string | null; dropTo?: SearchPlace };
-  PublishRide: undefined;
+  PublishRide: { repeat?: RideTemplate } | undefined;
   MyBookings: undefined;
   DriverRides: undefined;
   RateTrip: { bookingId: string; rateeName?: string };

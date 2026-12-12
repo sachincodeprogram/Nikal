@@ -126,11 +126,13 @@ export function distanceAlongRouteMeters(p: LatLng, line: LatLng[]) {
 }
 
 // When the car should reach p, in minutes after departure: distance along
-// the route at an average city speed, rounded to 5 minutes.
+// the route at the route's average speed (from Google's driving time, when
+// known; a city speed otherwise), rounded to 5 minutes. A first guess: the
+// publish screen replaces it with Google's time to that stop.
 const AVG_CITY_KMH = 25;
-export function suggestedPickupOffsetMin(p: LatLng, line: LatLng[]) {
-  const minutes = (distanceAlongRouteMeters(p, line) / 1000 / AVG_CITY_KMH) * 60;
-  return Math.min(360, Math.round(minutes / 5) * 5);
+export function suggestedPickupOffsetMin(p: LatLng, line: LatLng[], avgKmh = AVG_CITY_KMH) {
+  const minutes = (distanceAlongRouteMeters(p, line) / 1000 / avgKmh) * 60;
+  return Math.min(720, Math.round(minutes / 5) * 5);
 }
 
 // Mirrors the server's rule for a pickup point (rideMatching.matchRide):

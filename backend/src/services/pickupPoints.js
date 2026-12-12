@@ -1,7 +1,7 @@
 import { MAX_PICKUP_OFFSET_MIN, MAX_PICKUP_POINTS } from "../models/Ride.js";
 import { haversineMeters } from "../utils/geo.js";
-import { length, nearestPointOnLine, point as turfPoint } from "@turf/turf";
-import { buildRouteLine, matchRide } from "./rideMatching.js";
+import { length, nearestPointOnLine, pointToLineDistance, point as turfPoint } from "@turf/turf";
+import { buildRouteLine, CITY_RADIUS_KM, matchRide, routeKm } from "./rideMatching.js";
 
 function isCoord(n, limit) {
   return typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= limit;
@@ -27,13 +27,13 @@ export function buildPickupPoints(input, rideShape) {
   }
   if (!Array.isArray(input)) return { error: "pickupPoints must be a list" };
   if (input.length > MAX_PICKUP_POINTS) {
-    return { error: `Zyada se zyada ${MAX_PICKUP_POINTS} pickup points daal sakte ho` };
+    return { error: `Zyada se zyada ${MAX_PICKUP_POINTS} stops daal sakte ho` };
   }
 
   const drop = lngLatOf(rideShape.to);
   const points = [];
   for (const [i, raw] of input.entries()) {
-    const label = `Pickup point ${i + 1}`;
+    const label = `Stop ${i + 1}`;
     const name = typeof raw?.name === "string" ? raw.name.trim() : "";
     if (!name) return { error: `${label}: naam (landmark) likhna zaroori hai` };
     if (name.length > 80) return { error: `${label}: naam 80 characters se chhota rakho` };
@@ -74,6 +74,8 @@ export function withPickupFares(ride) {
 // The ride's pickup point closest to where a passenger searches from, with
 // the walking distance and the seat fare from there to `drop`. Rides from
 // before pickup points existed board at their start.
+// drop may be a city rather than a spot on the route: the fare is then to
+// the driver's stop in that city.
 export function nearestPickupPoint(ride, from, drop) {
   const points = ride.pickupPoints?.length
     ? ride.pickupPoints
@@ -84,13 +86,17 @@ export function nearestPickupPoint(ride, from, drop) {
     const distanceM = Math.round(haversineMeters(from, at));
     if (!best || distanceM < best.distanceM) best = { p, at, distanceM };
   }
-  const fare = matchRide(ride, best.at, drop)?.passengerFare;
+  const m = matchRide(ride, best.at, drop, { snapKm: CITY_RADIUS_KM });
+  // rideKm: how far they ride from this stop, in road km (the route line is
+  // a sampled copy of the road, a little shorter than Google's distance).
+  const rideKm = m && m.totalKm > 0 ? Math.round((m.segmentKm * routeKm(ride)) / m.totalKm) : null;
   return {
     _id: best.p._id,
     name: best.p.name,
     offsetMin: best.p.offsetMin ?? 0,
     distanceM: best.distanceM,
-    fare: fare ?? null,
+    fare: m?.passengerFare ?? null,
+    rideKm,
   };
 }
 
@@ -127,7 +133,13 @@ export function choosePickupPoint(ride, pickupPointId, pickup) {
 // Drop keys: point id, "end", or "search".
 export function rideStops(ride, searchDrop) {
   const line = buildRouteLine(ride);
-  const along = (at) => nearestPointOnLine(line, turfPoint([at.lng, at.lat]), { units: "kilometers" }).properties.location;
+  // Distances are given in road km (the published route length), so the
+  // passenger sees the same km as the driver: the stored line is a sampled
+  // copy of the road and measures a little short.
+  const lineKm = length(line, { units: "kilometers" });
+  const toRoadKm = lineKm > 0 ? routeKm(ride) / lineKm : 1;
+  const along = (at) =>
+    nearestPointOnLine(line, turfPoint([at.lng, at.lat]), { units: "kilometers" }).properties.location * toRoadKm;
 
   const pins = (ride.pickupPoints ?? []).map((p) => ({
     _id: String(p._id),
@@ -152,6 +164,15 @@ export function rideStops(ride, searchDrop) {
     const samePin = drops.find((d) => d.kind === "point" && haversineMeters(searchDrop, d) <= 150);
     if (haversineMeters(searchDrop, end) <= 300) searchKey = "end";
     else if (samePin) searchKey = samePin.key;
+    else if (pointToLineDistance(turfPoint([searchDrop.lng, searchDrop.lat]), line, { units: "kilometers" }) > 3) {
+      // A city off the road itself ("Shamli" when the highway passes
+      // outside it): the driver's stop in that city.
+      const inCity = drops
+        .map((d) => ({ d, m: haversineMeters(searchDrop, d) }))
+        .filter(({ m }) => m <= CITY_RADIUS_KM * 1000)
+        .sort((a, b) => a.m - b.m)[0];
+      if (inCity) searchKey = inCity.d.key;
+    }
   }
   if (hasSearch && !searchKey) {
     searchKey = "search";
@@ -179,7 +200,7 @@ export function rideStops(ride, searchDrop) {
   // A searched place no pickup can reach (off the route) isn't offered.
   const reachable = new Set(Object.values(fares).flatMap((f) => Object.keys(f)));
   // totalKm: the whole route, so the app can show what share a passenger rides.
-  const totalKm = Math.round(length(line, { units: "kilometers" }) * 10) / 10;
+  const totalKm = Math.round(lineKm * toRoadKm * 10) / 10;
   if (searchKey && !reachable.has(searchKey)) searchKey = null;
   return { pickups, drops: drops.filter((d) => reachable.has(d.key)), fares, totalKm, searchKey };
 }

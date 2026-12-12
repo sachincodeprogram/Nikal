@@ -17,17 +17,21 @@ import { formatDistance, LatLng, pickupOffRouteBy, suggestedPickupOffsetMin } fr
 import { ClockIcon, PinIcon, XIcon } from "./icons";
 import LocationAutocomplete from "./LocationAutocomplete";
 
-export type DraftPickupPoint = { name: string; note?: string; lat: number; lng: number; offsetMin: number };
+// A stop on the ride: passengers get on or off here. timeAuto: the time
+// was not set by hand, so it follows the route's driving times.
+export type DraftPickupPoint = { name: string; note?: string; lat: number; lng: number; offsetMin: number; timeAuto?: boolean };
 
 type Props = {
   visible: boolean;
   initial?: DraftPickupPoint | null; // set when editing a point
   start: LatLng; // where the map opens for a new point
   route?: LatLng[];
-  // The real road route, for the "too far from the route" check. Leave unset
-  // until it has loaded: a straight-line stand-in would give false alarms.
+  // The real road route, for the time estimate and the "route will change"
+  // note. Leave unset until it has loaded: a straight-line stand-in would
+  // give false alarms.
   routeForCheck?: LatLng[];
   otherPoints: LatLng[];
+  avgKmh?: number; // the route's average driving speed, for the time guess
   departureHour: number;
   departureMinute: number;
   defaultOffsetMin: number;
@@ -36,7 +40,10 @@ type Props = {
 };
 
 const OFFSET_STEP = 5;
-const MAX_OFFSET = 6 * 60;
+const MAX_OFFSET = 12 * 60;
+// A stop off the current road is fine (the route is fetched through every
+// stop), but one this far away is almost certainly a mistake.
+const MAX_DETOUR_M = 40_000;
 const ZOOMED = { latitudeDelta: 0.008, longitudeDelta: 0.008 };
 
 function clockLabel(hour: number, minute: number, offsetMin: number) {
@@ -56,6 +63,7 @@ export default function PickupPointPicker({
   route,
   routeForCheck,
   otherPoints,
+  avgKmh,
   departureHour,
   departureMinute,
   defaultOffsetMin,
@@ -83,7 +91,8 @@ export default function PickupPointPicker({
     nameFromSearch.current = false;
     setNote(initial?.note ?? "");
     setOffsetMin(initial?.offsetMin ?? defaultOffsetMin);
-    setAutoTime(!initial && !!routeForCheck);
+    // New stops get Google's driving time once the route through them loads.
+    setAutoTime(initial ? !!initial.timeAuto : true);
     setError("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -91,16 +100,18 @@ export default function PickupPointPicker({
   const offBy = pickupOffRouteBy(center, routeForCheck);
 
   useEffect(() => {
-    if (autoTime && routeForCheck) setOffsetMin(suggestedPickupOffsetMin(center, routeForCheck));
-  }, [autoTime, center, routeForCheck]);
+    if (autoTime && routeForCheck) setOffsetMin(suggestedPickupOffsetMin(center, routeForCheck, avgKmh));
+  }, [autoTime, center, routeForCheck, avgKmh]);
 
   function stepTime(delta: number) {
     setAutoTime(false);
     setOffsetMin((m) => Math.max(0, Math.min(MAX_OFFSET, m + delta)));
   }
 
+  const tooFar = offBy !== null && offBy > MAX_DETOUR_M;
+
   function save() {
-    if (offBy !== null) return;
+    if (tooFar) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError("Jagah ka naam likho, jaise \"Rajiv Chowk Metro Gate 2\"");
@@ -112,6 +123,7 @@ export default function PickupPointPicker({
       lat: center.latitude,
       lng: center.longitude,
       offsetMin,
+      timeAuto: autoTime,
     });
   }
 
@@ -122,7 +134,7 @@ export default function PickupPointPicker({
       <KeyboardLift style={styles.screen}>
         <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>{initial ? "Pickup point badlo" : "Pickup point lagao"}</Text>
+            <Text style={styles.title}>{initial ? "Stop badlo" : "Stop lagao (pickup & drop)"}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={10} style={styles.closeBtn}>
               <XIcon size={14} color={colors.ink700} />
             </TouchableOpacity>
@@ -161,10 +173,10 @@ export default function PickupPointPicker({
           </MapView>
           {/* Fixed pin: the map moves under it, its tip marks the point. */}
           <View pointerEvents="none" style={styles.centerPin}>
-            <View style={[styles.centerPinHead, offBy !== null && { backgroundColor: colors.danger }]}>
+            <View style={[styles.centerPinHead, tooFar && { backgroundColor: colors.danger }]}>
               <PinIcon size={18} color={colors.white} />
             </View>
-            <View style={[styles.centerPinStem, offBy !== null && { backgroundColor: colors.dangerDark }]} />
+            <View style={[styles.centerPinStem, tooFar && { backgroundColor: colors.dangerDark }]} />
             <View style={styles.centerPinShadow} />
           </View>
           <View pointerEvents="none" style={styles.hintChip}>
@@ -208,7 +220,7 @@ export default function PickupPointPicker({
                 {clockLabel(departureHour, departureMinute, offsetMin)}
                 <Text style={styles.timeOffset}>
                   {"  "}
-                  {autoTime ? "· route ke hisaab se (auto)" : offsetMin === 0 ? "· departure par" : `· departure ke ${offsetMin} min baad`}
+                  {autoTime ? "· Google route ke hisaab se (auto)" : offsetMin === 0 ? "· departure par" : `· departure ke ${offsetMin} min baad`}
                 </Text>
               </Text>
             </View>
@@ -223,15 +235,20 @@ export default function PickupPointPicker({
             </TouchableOpacity>
           </View>
 
-          {offBy !== null && (
+          {tooFar ? (
             <Text style={styles.error}>
-              Yeh jagah route se {formatDistance(offBy)} door hai. Pin ko hari line (route) ke paas lao.
+              Yeh jagah route se {formatDistance(offBy!)} door hai. Raste ke kisi shehar me stop lagao.
             </Text>
-          )}
+          ) : offBy !== null ? (
+            <Text style={styles.note}>
+              Yeh jagah abhi ki road se {formatDistance(offBy)} door hai. Route is stop se hokar jayega, aur distance aur price
+              naye route ke hisaab se ho jayenge.
+            </Text>
+          ) : null}
           {!!error && <Text style={styles.error}>{error}</Text>}
 
-          <TouchableOpacity style={[styles.saveBtn, offBy !== null && styles.saveBtnDisabled]} onPress={save} disabled={offBy !== null}>
-            <Text style={styles.saveText}>Pickup point save karo</Text>
+          <TouchableOpacity style={[styles.saveBtn, tooFar && styles.saveBtnDisabled]} onPress={save} disabled={tooFar}>
+            <Text style={styles.saveText}>Stop save karo</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardLift>
@@ -262,7 +279,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     backgroundColor: colors.surface,
   },
-  mapArea: { flex: 1, minHeight: 260 },
+  mapArea: { flex: 1, minHeight: 220 },
   centerPin: {
     position: "absolute",
     left: "50%",
@@ -297,6 +314,10 @@ const styles = StyleSheet.create({
   otherDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.ink400, borderWidth: 2, borderColor: colors.white },
   sheet: {
     flexGrow: 0,
+    // Shrinks (and scrolls) when its content is taller than the space left
+    // under the map, so the save button never ends up behind the system
+    // navigation bar.
+    flexShrink: 1,
     backgroundColor: colors.surface,
     borderTopLeftRadius: radii.xxl,
     borderTopRightRadius: radii.xxl,
@@ -337,6 +358,7 @@ const styles = StyleSheet.create({
   stepBtnAccent: { backgroundColor: colors.accentTint },
   stepText: { fontFamily: fonts.extrabold, fontSize: 17, color: colors.ink700 },
   error: { fontFamily: fonts.semibold, fontSize: 12, color: colors.danger, marginTop: spacing.md },
+  note: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 17, color: colors.amberDark, marginTop: spacing.md },
   saveBtn: {
     marginTop: spacing.lg,
     backgroundColor: colors.accent,

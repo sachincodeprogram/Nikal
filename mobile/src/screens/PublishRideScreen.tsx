@@ -21,13 +21,17 @@ import { handleKycError, missingKycSteps, promptKyc } from "../utils/verificatio
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Vehicle } from "../types";
 import { dateChoices, departureFor } from "../utils/dates";
-import { formatDistance, pickupOffRouteBy, routeLine } from "../utils/geo";
+import { distanceAlongRouteMeters, routeLine } from "../utils/geo";
 import { KeyboardScroll } from "../components/KeyboardAware";
 
 type Props = NativeStackScreenProps<RootStackParamList, "PublishRide">;
 
+// One road the driver can take, with its price band.
 // cap: the most a driver may ask on this route (set by Nikal), or null.
-type PriceSuggestion = {
+type RouteOption = {
+  index: number;
+  summary?: string;
+  durationMin?: number;
   distanceKm: number;
   recommended: number;
   min: number;
@@ -36,7 +40,30 @@ type PriceSuggestion = {
   polyline?: string | null;
 };
 
-const MAX_PICKUP_POINTS = 5;
+// routes: the roads to choose from (one, through the stops, once stops are
+// placed). viaOrder/viaEtaMin: for each stop sent, its place on the route
+// and when the car gets there (minutes after departure).
+type PriceSuggestion = RouteOption & {
+  routes?: RouteOption[];
+  viaOrder?: number[] | null;
+  viaEtaMin?: (number | null)[] | null;
+};
+
+const MAX_PICKUP_POINTS = 8;
+
+// A stop being placed, with an id of its own: the list is re-ordered when the
+// route through the stops comes back, so a position in it is not a stable
+// way to say which stop is being edited or removed.
+type DraftStop = DraftPickupPoint & { id: string };
+let nextStopId = 1;
+const withId = (p: DraftPickupPoint): DraftStop => ({ ...p, id: `s${nextStopId++}` });
+const coordKey = (p: { lat: number; lng: number }) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+
+function hoursLabel(min: number) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h ? `${h} ghante${m ? ` ${m} min` : ""}` : `${m} min`;
+}
 const WAIT_CHOICES = [2, 3, 5, 10];
 const MIN_LEAD_MIN = 10; // same as the server: departure at least this far ahead
 
@@ -67,41 +94,60 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
   const [minute, setMinute] = useState(repeat?.minute ?? 0);
   const [seatsTotal, setSeatsTotal] = useState(repeat?.seatsTotal ?? 2);
   const [pricePerSeat, setPricePerSeat] = useState(repeat?.pricePerSeat ?? 0);
-  const [priceSuggestion, setPriceSuggestion] = useState<PriceSuggestion | null>(null);
+  const [suggestion, setSuggestion] = useState<PriceSuggestion | null>(null);
+  // Which of Google's alternative roads the driver picked (no stops yet).
+  const [routeIndex, setRouteIndex] = useState(0);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [priceTouched, setPriceTouched] = useState(!!repeat);
   const [autoConfirm, setAutoConfirm] = useState(repeat ? repeat.approval === "auto" : true);
   const [submitting, setSubmitting] = useState(false);
-  const [pickupPoints, setPickupPoints] = useState<DraftPickupPoint[]>(repeat?.pickupPoints ?? []);
+  const [pickupPoints, setPickupPoints] = useState<DraftStop[]>(() => (repeat?.pickupPoints ?? []).map(withId));
   const [waitMin, setWaitMin] = useState(repeat?.waitMin ?? 3);
-  // null: picker closed; -1: adding a new point; otherwise the index being edited.
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  // null: picker closed; "new": adding a stop; otherwise the id of the stop being edited.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = editingId && editingId !== "new" ? pickupPoints.find((p) => p.id === editingId) ?? null : null;
 
   const fromLatLng = from ? { latitude: from.lat, longitude: from.lng } : undefined;
   const toLatLng = to ? { latitude: to.lat, longitude: to.lng } : undefined;
+  const routeOptions = suggestion?.routes?.length ? suggestion.routes : suggestion ? [suggestion] : [];
+  const priceSuggestion: RouteOption | null = routeOptions[routeIndex] ?? routeOptions[0] ?? null;
   const route = fromLatLng && toLatLng ? routeLine(priceSuggestion?.polyline, fromLatLng, toLatLng) : undefined;
+  // The stops, as a set (order-free): the route is fetched again when one is
+  // added, moved or removed, not when they are just put in order.
+  const viaKey = pickupPoints.map(coordKey).sort().join("|");
 
   function savePickupPoint(point: DraftPickupPoint) {
+    const id = editingId;
     setPickupPoints((prev) => {
-      const next = editingIndex !== null && editingIndex >= 0 ? prev.map((p, i) => (i === editingIndex ? point : p)) : [...prev, point];
+      const next =
+        id && id !== "new" && prev.some((p) => p.id === id)
+          ? prev.map((p) => (p.id === id ? { ...point, id } : p))
+          : [...prev, withId(point)];
       return next.sort((a, b) => a.offsetMin - b.offsetMin);
     });
-    setEditingIndex(null);
+    setEditingId(null);
   }
 
   function addStartAsPickup() {
     if (!from) return;
     setPickupPoints((prev) =>
-      [{ name: from.name, lat: from.lat, lng: from.lng, offsetMin: 0 }, ...prev].sort((a, b) => a.offsetMin - b.offsetMin)
+      [withId({ name: from.name, lat: from.lat, lng: from.lng, offsetMin: 0 }), ...prev].sort((a, b) => a.offsetMin - b.offsetMin)
     );
+  }
+
+  // Seat price from the start to each stop, by distance: what a passenger
+  // boarding at the start pays to get off there. Approximate (the server
+  // also applies the minimum fare).
+  function fareToStop(p: DraftPickupPoint) {
+    if (!route || route.length < 2 || !priceSuggestion?.distanceKm || !pricePerSeat) return null;
+    const km = distanceAlongRouteMeters({ latitude: p.lat, longitude: p.lng }, route) / 1000;
+    return { km: Math.round(km), fare: Math.round((pricePerSeat * Math.min(1, km / priceSuggestion.distanceKm)) / 5) * 5 };
   }
 
   const startIsPickup = !!from && pickupPoints.some((p) => p.lat === from.lat && p.lng === from.lng);
 
-  // Check points against the real road route only, once it has loaded.
+  // The real road route, once it has loaded (for the picker's time guess).
   const routeForCheck = priceSuggestion?.polyline ? route : undefined;
-  const offRoute = pickupPoints.map((p) => pickupOffRouteBy({ latitude: p.lat, longitude: p.lng }, routeForCheck));
-  const offRouteCount = offRoute.filter((d) => d !== null).length;
 
   // Selected dates whose departure would already be in the past (or too soon).
   const tooSoonDates = selectedDates.filter(
@@ -118,32 +164,70 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
 
   useEffect(() => {
     if (!from || !to) {
-      setPriceSuggestion(null);
+      setSuggestion(null);
       return;
     }
     let cancelled = false;
     setSuggestionLoading(true);
-    api
-      .get("/rides/price-suggestion", {
-        params: { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng },
-      })
-      .then(({ data }) => {
-        if (cancelled) return;
-        setPriceSuggestion(data);
-        if (!priceTouched) setPricePerSeat(data.recommended);
-        else if (data.cap) setPricePerSeat((p) => Math.min(p, data.cap));
-      })
-      .catch(() => {
-        if (!cancelled) setPriceSuggestion(null);
-      })
-      .finally(() => {
-        if (!cancelled) setSuggestionLoading(false);
-      });
+    // The route goes through every stop; Google puts them in driving order.
+    const sent = pickupPoints.map((p) => ({ lat: p.lat, lng: p.lng }));
+    const timer = setTimeout(() => {
+      api
+        .get("/rides/price-suggestion", {
+          params: {
+            fromLat: from.lat,
+            fromLng: from.lng,
+            toLat: to.lat,
+            toLng: to.lng,
+            ...(sent.length ? { via: sent.map((p) => `${p.lat},${p.lng}`).join("|") } : {}),
+          },
+        })
+        .then(({ data }: { data: PriceSuggestion }) => {
+          if (cancelled) return;
+          setSuggestion(data);
+          const options = data.routes?.length ? data.routes : [data];
+          // Stops along the way give one route through them; a stop only at
+          // the start keeps the road the driver picked.
+          const index = Math.min(routeIndex, options.length - 1);
+          if (index !== routeIndex) setRouteIndex(index);
+          const chosen = options[index];
+          if (!priceTouched) setPricePerSeat(chosen.recommended);
+          else if (chosen.cap) setPricePerSeat((p) => Math.min(p, chosen.cap!));
+          // Put the stops in route order, with Google's driving time for
+          // every stop whose time was not set by hand.
+          if (data.viaOrder && data.viaEtaMin) {
+            const rank = new Map(sent.map((p, i) => [coordKey(p), data.viaOrder![i]]));
+            const eta = new Map(sent.map((p, i) => [coordKey(p), data.viaEtaMin![i]]));
+            setPickupPoints((prev) => {
+              const timed = prev.map((p) => {
+                const t = eta.get(coordKey(p));
+                return p.timeAuto && t != null ? { ...p, offsetMin: Math.min(720, t), timeAuto: true } : p;
+              });
+              return timed.sort((a, b) => (rank.get(coordKey(a)) ?? 99) - (rank.get(coordKey(b)) ?? 99));
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSuggestion(null);
+        })
+        .finally(() => {
+          if (!cancelled) setSuggestionLoading(false);
+        });
+    }, sent.length ? 400 : 0);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [from?.lat, from?.lng, to?.lat, to?.lng]);
+  }, [from?.lat, from?.lng, to?.lat, to?.lng, viaKey]);
+
+  function chooseRoute(index: number) {
+    setRouteIndex(index);
+    const chosen = routeOptions[index];
+    if (!chosen) return;
+    if (!priceTouched) setPricePerSeat(chosen.recommended);
+    else if (chosen.cap) setPricePerSeat((p) => Math.min(p, chosen.cap!));
+  }
 
   function toggleDate(key: string) {
     setSelectedDates((prev) => (prev.includes(key) ? prev.filter((d) => d !== key) : [...prev, key]));
@@ -171,13 +255,13 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
     }
     if (pickupPoints.length === 0) {
       Alert.alert(
-        "Pickup point zaroori hai",
-        "Map par kam se kam ek jagah lagao jahan passengers aapka intezaar karenge. Isse raste me call nahi aayenge."
+        "Stop zaroori hai",
+        "Map par kam se kam ek stop lagao jahan passengers aapka intezaar karenge. Raste ke har shehar me stop lagao, taaki wahan ke passengers bhi ride dhoondh sakein."
       );
       return;
     }
-    if (offRouteCount > 0) {
-      Alert.alert("Pickup point route se door hai", "Laal nishaan wale pickup point ko route ke paas le jao ya hata do.");
+    if (suggestionLoading) {
+      Alert.alert("Route ban raha hai", "Ek second ruko, stops ke hisaab se route aur price update ho rahe hain.");
       return;
     }
     if (selectedDates.length === 0) {
@@ -209,8 +293,11 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
           seatsTotal,
           pricePerSeat,
           approval: autoConfirm ? "auto" : "manual",
-          pickupPoints,
+          pickupPoints: pickupPoints.map(({ timeAuto, id, ...p }) => p),
           waitMin,
+          // The road picked from the alternatives (only matters without stops
+          // along the way: with stops, the route goes through them).
+          routeIndex: routeOptions.length > 1 ? routeIndex : undefined,
         });
         successCount += 1;
       } catch (err: any) {
@@ -231,7 +318,7 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
       const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
       Alert.alert(
         msg,
-        `${from.name} → ${to.name}\n${when} · ${time}\n${seatsTotal} seat · ₹${pricePerSeat} / seat · ${pickupPoints.length} pickup point\n\n` +
+        `${from.name} → ${to.name}\n${when} · ${time}\n${seatsTotal} seat · ₹${pricePerSeat} / seat · ${pickupPoints.length} stop${pickupPoints.length > 1 ? "s" : ""}\n\n` +
           (autoConfirm
             ? "Passengers ki booking turant confirm hogi, aapko notification aayega."
             : "Har request par aapko notification aayega, My Published Rides me approve karna."),
@@ -349,19 +436,54 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
         </View>
       </View>
 
+      {from && to && routeOptions.length > 1 && pickupPoints.every((p) => coordKey(p) === coordKey(from)) && (
+        <>
+          <View style={styles.labelRow}>
+            <Text style={styles.label}>Route chuno</Text>
+            <Text style={styles.labelHint}>{routeOptions.length} raste</Text>
+          </View>
+          <Text style={styles.helperText}>Jis raste se jaoge woh chuno. Stops isi raste ke shehron me lagao.</Text>
+          <View style={styles.routeOptions}>
+            {routeOptions.map((r, i) => {
+              const active = i === routeIndex;
+              return (
+                <TouchableOpacity
+                  key={i}
+                  style={[styles.routeOption, active && styles.routeOptionActive]}
+                  onPress={() => chooseRoute(i)}
+                  activeOpacity={0.8}
+                >
+                  <View style={[styles.radio, active && styles.radioActive]}>{active && <View style={styles.radioDot} />}</View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.routeOptionTitle} numberOfLines={1}>
+                      {r.summary ? `via ${r.summary}` : `Route ${i + 1}`}
+                    </Text>
+                    <Text style={styles.routeOptionMeta}>
+                      {Math.round(r.distanceKm)} km{r.durationMin ? ` · ${hoursLabel(r.durationMin)}` : ""} · ₹{r.min}-₹{r.max} / seat
+                    </Text>
+                  </View>
+                  {i === 0 && <Text style={styles.routeOptionTag}>Fastest</Text>}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </>
+      )}
+
       <View style={styles.labelRow}>
-        <Text style={styles.label}>Pickup points</Text>
+        <Text style={styles.label}>Stops (pickup & drop)</Text>
         <Text style={styles.labelHint}>
           {pickupPoints.length}/{MAX_PICKUP_POINTS}
         </Text>
       </View>
       <Text style={styles.helperText}>
-        Passengers inhi jagah par aapka intezaar karenge, isliye raste me call karne ki zaroorat nahi padegi. Kam se kam 1 zaroori hai.
+        Raste ke har shehar me ek stop lagao (jaise metro station, toll plaza, chowk). Passengers kisi bhi stop se baith sakte hain aur aage ke
+        kisi bhi stop par utar sakte hain. Kiraya utna hi lagega jitni doori tay karenge.
       </Text>
 
       {!from || !to ? (
         <View style={styles.pickupEmpty}>
-          <Text style={styles.pickupEmptyText}>Pehle From aur To chuno, phir map par pickup points lagao.</Text>
+          <Text style={styles.pickupEmptyText}>Pehle From aur To chuno, phir map par stops lagao.</Text>
         </View>
       ) : (
         <View style={styles.pickupCard}>
@@ -372,50 +494,83 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
             to={toLatLng}
             route={route}
             points={pickupPoints.map((p, i) => ({
-              key: String(i),
+              key: p.id,
               coordinate: { latitude: p.lat, longitude: p.lng },
               label: String(i + 1),
               title: p.name,
               description: clockAt(hour, minute, p.offsetMin),
             }))}
-            onSelect={(key) => setEditingIndex(Number(key))}
+            onSelect={(key) => setEditingId(key)}
           />
 
-          {pickupPoints.map((p, i) => (
-            <View key={`${p.lat},${p.lng},${i}`} style={styles.pickupRow}>
-              <View style={[styles.pickupNum, offRoute[i] !== null && { backgroundColor: colors.danger }]}>
-                <Text style={styles.pickupNumText}>{i + 1}</Text>
-              </View>
-              <TouchableOpacity style={{ flex: 1 }} onPress={() => setEditingIndex(i)}>
-                <Text style={styles.pickupName} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                {offRoute[i] !== null ? (
-                  <Text style={[styles.pickupMeta, { color: colors.danger }]} numberOfLines={1}>
-                    Route se {formatDistance(offRoute[i]!)} door. Tap karke badlo
+          {pickupPoints.map((p, i) => {
+            const toStop = fareToStop(p);
+            return (
+              <View key={p.id} style={styles.pickupRow}>
+                <View style={styles.pickupNum}>
+                  <Text style={styles.pickupNumText}>{i + 1}</Text>
+                </View>
+                <TouchableOpacity style={{ flex: 1 }} onPress={() => setEditingId(p.id)}>
+                  <Text style={styles.pickupName} numberOfLines={1}>
+                    {p.name}
                   </Text>
-                ) : (
                   <Text style={styles.pickupMeta} numberOfLines={1}>
                     {clockAt(hour, minute, p.offsetMin)}
+                    {toStop && toStop.km > 0 ? ` · ${toStop.km} km` : ""}
                     {p.note ? ` · ${p.note}` : ""}
                   </Text>
+                </TouchableOpacity>
+                {toStop && toStop.km > 0 && (
+                  <View style={styles.stopFare}>
+                    <Text style={styles.stopFareValue}>~₹{toStop.fare}</Text>
+                    <Text style={styles.stopFareLabel}>start se</Text>
+                  </View>
                 )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                hitSlop={8}
-                style={styles.pickupRemove}
-                onPress={() => setPickupPoints((prev) => prev.filter((_, j) => j !== i))}
-              >
-                <XIcon size={11} color={colors.ink500} />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  hitSlop={8}
+                  style={styles.pickupRemove}
+                  onPress={() => setPickupPoints((prev) => prev.filter((x) => x.id !== p.id))}
+                >
+                  <XIcon size={11} color={colors.ink500} />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+
+          {pickupPoints.length > 0 && to && (
+            <View style={styles.pickupRow}>
+              <View style={[styles.pickupNum, { backgroundColor: colors.ink700 }]}>
+                <PinIcon size={12} color={colors.white} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pickupName} numberOfLines={1}>
+                  {to.name}
+                </Text>
+                <Text style={styles.pickupMeta} numberOfLines={1}>
+                  Manzil (sirf drop){priceSuggestion ? ` · ${Math.round(priceSuggestion.distanceKm)} km` : ""}
+                </Text>
+              </View>
+              {!!pricePerSeat && (
+                <View style={styles.stopFare}>
+                  <Text style={styles.stopFareValue}>₹{pricePerSeat}</Text>
+                  <Text style={styles.stopFareLabel}>poora route</Text>
+                </View>
+              )}
             </View>
-          ))}
+          )}
+
+          {suggestionLoading && pickupPoints.length > 0 && (
+            <View style={styles.routeUpdating}>
+              <ActivityIndicator size="small" color={colors.accent} />
+              <Text style={styles.pickupMeta}>Stops se hokar route aur time update ho rahe hain…</Text>
+            </View>
+          )}
 
           {pickupPoints.length < MAX_PICKUP_POINTS && (
             <View style={styles.pickupActions}>
-              <TouchableOpacity style={styles.pickupAddBtn} onPress={() => setEditingIndex(-1)}>
+              <TouchableOpacity style={styles.pickupAddBtn} onPress={() => setEditingId("new")}>
                 <PlusCircleIcon size={16} color={colors.accentDark} />
-                <Text style={styles.pickupAddText}>Map par pickup point lagao</Text>
+                <Text style={styles.pickupAddText}>Map par stop lagao</Text>
               </TouchableOpacity>
               {!startIsPickup && (
                 <TouchableOpacity style={styles.pickupQuickBtn} onPress={addStartAsPickup}>
@@ -431,8 +586,8 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
 
       {fromLatLng && (
         <PickupPointPicker
-          visible={editingIndex !== null}
-          initial={editingIndex !== null && editingIndex >= 0 ? pickupPoints[editingIndex] : null}
+          visible={editingId !== null}
+          initial={editing}
           start={
             pickupPoints.length
               ? { latitude: pickupPoints[pickupPoints.length - 1].lat, longitude: pickupPoints[pickupPoints.length - 1].lng }
@@ -440,20 +595,23 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
           }
           route={route}
           routeForCheck={routeForCheck}
+          avgKmh={
+            priceSuggestion?.durationMin ? Math.max(15, priceSuggestion.distanceKm / (priceSuggestion.durationMin / 60)) : undefined
+          }
           otherPoints={pickupPoints
-            .filter((_, i) => i !== editingIndex)
+            .filter((p) => p.id !== editingId)
             .map((p) => ({ latitude: p.lat, longitude: p.lng }))}
           departureHour={hour}
           departureMinute={minute}
           defaultOffsetMin={pickupPoints.length ? pickupPoints[pickupPoints.length - 1].offsetMin + 10 : 0}
           onSave={savePickupPoint}
-          onClose={() => setEditingIndex(null)}
+          onClose={() => setEditingId(null)}
         />
       )}
 
       {pickupPoints.length > 0 && (
         <>
-          <Text style={[styles.label, { marginTop: spacing.xl }]}>Har pickup par kitni der rukoge?</Text>
+          <Text style={[styles.label, { marginTop: spacing.xl }]}>Har stop par kitni der rukoge?</Text>
           <View style={styles.waitRow}>
             {WAIT_CHOICES.map((m) => {
               const active = waitMin === m;
@@ -738,6 +896,28 @@ const styles = StyleSheet.create({
   pickupAddText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.accentDark },
   pickupQuickBtn: { paddingVertical: 8, alignItems: "center" },
   pickupQuickText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accent },
+  routeOptions: { gap: spacing.sm },
+  routeOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+  },
+  routeOptionActive: { borderColor: colors.accent, backgroundColor: colors.accentTint },
+  routeOptionTitle: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink900 },
+  routeOptionMeta: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 2 },
+  routeOptionTag: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.accentDark, textTransform: "uppercase" },
+  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.ink300, alignItems: "center", justifyContent: "center" },
+  radioActive: { borderColor: colors.accent },
+  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  stopFare: { alignItems: "flex-end", marginRight: spacing.xs },
+  stopFareValue: { fontFamily: fonts.extrabold, fontSize: 13, color: colors.accentDark },
+  stopFareLabel: { fontFamily: fonts.semibold, fontSize: 10, color: colors.ink400 },
+  routeUpdating: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.md },
   dateRow: { gap: spacing.sm, paddingVertical: 2 },
   waitRow: { flexDirection: "row", gap: spacing.sm, marginBottom: spacing.sm },
   waitChip: {

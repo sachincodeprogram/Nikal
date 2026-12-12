@@ -111,9 +111,13 @@ export interface Ride {
   cancellation?: Cancellation;
   // present only on /rides/search results
   passengerFare?: number;
-  nearestPickup?: { _id: string | null; name: string; offsetMin: number; distanceM: number; fare: number | null };
+  // rideKm: how far they ride from that stop (newer servers).
+  nearestPickup?: { _id: string | null; name: string; offsetMin: number; distanceM: number; fare: number | null; rideKm?: number | null };
   segmentKm?: number;
   totalKm?: number;
+  // The driver's stop they get off at, when they searched a town the road
+  // passes outside of (search by city).
+  dropStop?: string | null;
   bookings?: Booking[]; // present only on /rides/mine
 }
 

@@ -52,8 +52,8 @@ describe("buildPickupPoints", () => {
     expect(buildPickupPoints([{ name: "", ...along(1) }], ride).error).toMatch(/naam/);
     expect(buildPickupPoints([{ name: "A", lat: "x", lng: 1 }], ride).error).toMatch(/location/);
     expect(buildPickupPoints([{ name: "A", ...along(1), offsetMin: -5 }], ride).error).toMatch(/time/);
-    const six = Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`, ...along(i) }));
-    expect(buildPickupPoints(six, ride).error).toMatch(/Zyada se zyada/);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ name: `P${i}`, ...along(i) }));
+    expect(buildPickupPoints(nine, ride).error).toMatch(/Zyada se zyada/);
   });
 });
 

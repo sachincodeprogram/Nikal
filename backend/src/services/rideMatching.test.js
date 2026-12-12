@@ -125,3 +125,52 @@ describe("sampleWaypoints", () => {
     expect(sampleWaypoints([p])).toEqual([p]);
   });
 });
+
+// Search by city: the highway passes a few km outside a town, and the
+// driver's stop there is on the highway (a toll plaza, an interchange).
+describe("matchRide snapKm (search by city)", () => {
+  const offRoad = (km, northKm) => {
+    const [lng, lat] = destination(point(toCoords(along(km))), northKm, 0, { units: "kilometers" }).geometry.coordinates;
+    return { lat, lng };
+  };
+  function rideWithStops() {
+    const ride = buildRide({ totalKm: 200, pricePerSeat: 800, segments: 20 });
+    ride.pickupPoints = [
+      { name: "Start Metro", loc: { type: "Point", coordinates: toCoords(along(0)) } },
+      { name: "Toll Plaza", loc: { type: "Point", coordinates: toCoords(along(60)) } },
+      { name: "Interchange", loc: { type: "Point", coordinates: toCoords(along(120)) } },
+    ];
+    return ride;
+  }
+
+  it("a town 8 km off the road does not match without snapping", () => {
+    expect(matchRide(rideWithStops(), offRoad(60, 8), along(200))).toBeNull();
+  });
+
+  it("boards at the driver's stop in the searched town and pays from there", () => {
+    const m = matchRide(rideWithStops(), offRoad(60, 8), along(200), { snapKm: 15 });
+    expect(m.pickupStop).toBe("Toll Plaza");
+    expect(m.segmentKm).toBeCloseTo(140, 0);
+    expect(m.passengerFare).toBe(560); // 140 / 200 of ₹800
+  });
+
+  it("gets off at the driver's stop in the searched town", () => {
+    const m = matchRide(rideWithStops(), along(0), offRoad(120, 10), { snapKm: 15 });
+    expect(m.dropStop).toBe("Interchange");
+    expect(m.passengerFare).toBe(480);
+  });
+
+  it("town to town, both off the road", () => {
+    const m = matchRide(rideWithStops(), offRoad(60, 6), offRoad(120, 6), { snapKm: 15 });
+    expect([m.pickupStop, m.dropStop]).toEqual(["Toll Plaza", "Interchange"]);
+    expect(m.passengerFare).toBe(240);
+  });
+
+  it("never snaps backwards along the route", () => {
+    expect(matchRide(rideWithStops(), offRoad(120, 6), offRoad(60, 6), { snapKm: 15 })).toBeNull();
+  });
+
+  it("a town with no stop nearby does not match", () => {
+    expect(matchRide(rideWithStops(), along(0), offRoad(90, 10), { snapKm: 15 })).toBeNull();
+  });
+});

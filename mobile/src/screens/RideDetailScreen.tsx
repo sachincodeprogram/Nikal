@@ -205,7 +205,10 @@ export default function RideDetailScreen({ route, navigation }: Props) {
   const totalKm = stops.totalKm ?? null;
   const share = tripKm != null && totalKm ? Math.min(100, Math.round((tripKm / totalKm) * 100)) : null;
   // The fare is the share of the full price, unless the minimum fare applies.
-  const minFareApplied = fare != null && share != null && fare > Math.round((ride.pricePerSeat * share) / 100) + 5;
+  // The distance share of the seat price, from the exact km (not the
+  // rounded %), so it matches what the server charges.
+  const shareFare = tripKm != null && totalKm ? Math.round((ride.pricePerSeat * Math.min(tripKm, totalKm)) / totalKm) : null;
+  const minFareApplied = fare != null && shareFare != null && fare > shareFare + 5;
 
   return (
     <View style={styles.screen}>
@@ -388,7 +391,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
                   <Text style={styles.billLabel}>
                     Aapka hissa ({tripKm} km · {share}%)
                   </Text>
-                  <Text style={styles.billValue}>₹{Math.round((ride.pricePerSeat * share) / 100)}</Text>
+                  <Text style={styles.billValue}>₹{minFareApplied || fare == null ? shareFare : fare}</Text>
                 </View>
               )}
               {minFareApplied && (

@@ -111,3 +111,21 @@ describe("rideStops searchKey", () => {
     expect(rideStops(buildRide()).searchKey).toBeNull();
   });
 });
+
+describe("rideStops searching a town off the road", () => {
+  it("a search 8 km from a pin (beyond the route corridor) points to that pin", () => {
+    const [lng, lat] = destination(point([along(30).lng, along(30).lat]), 8, 0, { units: "kilometers" }).geometry.coordinates;
+    const { searchKey, drops } = rideStops(buildRide(), { lat, lng, name: "Town" });
+    expect(searchKey).toBe("p3");
+    expect(drops.some((d) => d.key === "search")).toBe(false);
+  });
+});
+
+describe("rideStops road km", () => {
+  it("gives distances in the published road km, not the sampled line's", () => {
+    const ride = { ...buildRide(), distanceKm: 44 }; // road is 10% longer than the 40 km line
+    const { pickups, totalKm } = rideStops(ride);
+    expect(totalKm).toBeCloseTo(44, 0);
+    expect(pickups.map((p) => Math.round(p.alongKm))).toEqual([0, 11, 33]);
+  });
+});

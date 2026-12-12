@@ -83,7 +83,11 @@ export default function RideResultsScreen({ route, navigation }: Props) {
               <ClockIcon size={13} color={colors.ink400} />
               <Text style={styles.metaText}>
                 {new Date(item.departureAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                {item.totalKm ? `  ·  ${item.totalKm.toFixed(1)} km` : ""}
+                {item.nearestPickup?.rideKm
+                  ? `  ·  ${item.nearestPickup.rideKm} km aapki ride`
+                  : item.totalKm
+                  ? `  ·  ${item.totalKm.toFixed(1)} km`
+                  : ""}
               </Text>
             </View>
 
@@ -91,9 +95,17 @@ export default function RideResultsScreen({ route, navigation }: Props) {
               <View style={styles.pickupRow}>
                 <PinIcon size={13} color={colors.accentDark} />
                 <Text style={styles.pickupText} numberOfLines={1}>
-                  Pickup: {item.nearestPickup.name} · {formatTime(pickupTime(item.departureAt, item.nearestPickup.offsetMin))}
+                  {formatTime(pickupTime(item.departureAt, item.nearestPickup.offsetMin))} · Pickup: {item.nearestPickup.name}
                 </Text>
                 <Text style={styles.pickupDist}>{formatDistance(item.nearestPickup.distanceM)} door</Text>
+              </View>
+            )}
+            {!!item.dropStop && (
+              <View style={styles.pickupRow}>
+                <PinIcon size={13} color={colors.ink700} />
+                <Text style={styles.pickupText} numberOfLines={1}>
+                  Drop: {item.dropStop}
+                </Text>
               </View>
             )}
 
@@ -113,12 +125,12 @@ export default function RideResultsScreen({ route, navigation }: Props) {
               </View>
               <View style={{ alignItems: "flex-end" }}>
                 <Text style={styles.price}>₹{Math.round(item.passengerFare ?? item.pricePerSeat)}</Text>
-                {dropTo?.name ? (
+                {item.dropStop || dropTo?.name ? (
                   <Text style={styles.seats} numberOfLines={1}>
-                    {dropTo.name.split(",")[0]} tak
+                    {(item.dropStop ?? dropTo!.name).split(",")[0]} tak
                   </Text>
                 ) : null}
-                <Text style={styles.seats}>{item.seatsLeft} seats left</Text>
+                <Text style={styles.seats}>{item.seatsLeft} {item.seatsLeft === 1 ? "seat" : "seats"} left</Text>
               </View>
             </View>
           </TouchableOpacity>

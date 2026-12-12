@@ -31,8 +31,11 @@ const waypointSchema = new Schema(
 // passenger picks one up front instead of calling the driver on the road to
 // ask where to meet. offsetMin is minutes after departureAt, so the same
 // points work for every date a ride is published on.
-export const MAX_PICKUP_POINTS = 5;
-export const MAX_PICKUP_OFFSET_MIN = 6 * 60;
+// The pins are stops: a passenger can get on or off at any of them. The
+// route is fetched through them, so a long trip (Delhi → Rishikesh via
+// Shamli, Muzaffarnagar, Roorkee) can have a stop in every city.
+export const MAX_PICKUP_POINTS = 8;
+export const MAX_PICKUP_OFFSET_MIN = 12 * 60;
 export const WAIT_MIN_CHOICES = [2, 3, 5, 10];
 
 const pickupPointSchema = new Schema({

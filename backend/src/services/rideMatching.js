@@ -45,31 +45,77 @@ export function routeKm(ride) {
   return Math.round(length(buildRouteLine(ride), { units: "kilometers" }) * 10) / 10;
 }
 
+// How far from a driver's stop a searched place may be and still count as
+// "that city": a search for "Shamli" finds a ride whose stop is the toll
+// plaza outside Shamli, though the highway passes a few km from the centre.
+export const CITY_RADIUS_KM = 15;
+
+// The ride's stops a passenger can use: the driver's pins, plus the
+// destination (for getting off).
+function stopsOf(ride, { withEnd }) {
+  const stops = (ride.pickupPoints ?? []).map((p) => ({ name: p.name, loc: p.loc }));
+  if (withEnd) stops.push({ name: ride.to.name, loc: ride.to.loc, end: true });
+  return stops;
+}
+
+// Stops within radiusKm of `at`, nearest first: [{ name, at: {lat,lng}, km }].
+function stopsNear(ride, at, radiusKm, { withEnd }) {
+  const here = point([at.lng, at.lat]);
+  return stopsOf(ride, { withEnd })
+    .map((s) => ({ name: s.name, at: { lng: s.loc.coordinates[0], lat: s.loc.coordinates[1] }, km: distance(here, point(s.loc.coordinates), { units: "kilometers" }) }))
+    .filter((s) => s.km <= radiusKm)
+    .sort((a, b) => a.km - b.km);
+}
+
 // Decides whether a ride matches a passenger's requested pickup/drop, and if
 // so, what segment of the route they'd ride and what it should cost.
 //
 // pickup/drop: { lat, lng }
+// snapKm: when a place is not on the route, use the driver's nearest stop
+// within this many km instead (search by city). 0 = the places must be on
+// the route themselves (bookings, checking a driver's pins).
 // Returns null when the ride doesn't match, otherwise
-// { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare }.
-export function matchRide(ride, pickup, drop, { pickupRadiusKm = 10, corridorKm = 3 } = {}) {
+// { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare,
+//   pickupStop, dropStop } (the stop names used when snapped, else null).
+export function matchRide(ride, pickup, drop, { pickupRadiusKm = 10, corridorKm = 3, snapKm = 0 } = {}) {
   const line = buildRouteLine(ride);
-  const pickupPoint = point([pickup.lng, pickup.lat]);
-  const dropPoint = point([drop.lng, drop.lat]);
   const originPoint = point(ride.from.loc.coordinates);
+  const alongOf = (at) => nearestPointOnLine(line, point([at.lng, at.lat]), { units: "kilometers" }).properties.location;
+  const offRouteKm = (at) => pointToLineDistance(point([at.lng, at.lat]), line, { units: "kilometers" });
 
-  const pickupDistanceKm = distance(pickupPoint, originPoint, { units: "kilometers" });
-  const pickupOnCorridor = pointToLineDistance(pickupPoint, line, { units: "kilometers" }) <= corridorKm;
-  if (pickupDistanceKm > pickupRadiusKm && !pickupOnCorridor) return null;
+  // Where they really board: the place itself when it is on the route,
+  // otherwise (with snapKm) the closest stop in the same city.
+  let pickupStop = null;
+  const pickupDistanceKm = distance(point([pickup.lng, pickup.lat]), originPoint, { units: "kilometers" });
+  let boardAt = pickup;
+  if (pickupDistanceKm > pickupRadiusKm && offRouteKm(pickup) > corridorKm) {
+    const near = snapKm > 0 ? stopsNear(ride, pickup, snapKm, { withEnd: false })[0] : null;
+    if (!near) return null;
+    boardAt = near.at;
+    pickupStop = near.name;
+  }
+  const pickupAlong = alongOf(boardAt);
 
-  const dropDistanceKm = pointToLineDistance(dropPoint, line, { units: "kilometers" });
-  if (dropDistanceKm > corridorKm) return null;
+  let dropStop = null;
+  let dropDistanceKm = offRouteKm(drop);
+  let getOffAt = drop;
+  if (dropDistanceKm > corridorKm) {
+    // The nearest stop in that city that comes after the pickup.
+    const near =
+      snapKm > 0 ? stopsNear(ride, drop, snapKm, { withEnd: true }).find((s) => alongOf(s.at) > pickupAlong) : null;
+    if (!near) return null;
+    getOffAt = near.at;
+    dropStop = near.name;
+    dropDistanceKm = near.km;
+  }
 
-  const pickupSnap = nearestPointOnLine(line, pickupPoint, { units: "kilometers" });
-  const dropSnap = nearestPointOnLine(line, dropPoint, { units: "kilometers" });
-  if (dropSnap.properties.location <= pickupSnap.properties.location) return null;
+  const dropAlong = alongOf(getOffAt);
+  if (dropAlong <= pickupAlong) return null;
 
+  // Fare is by distance actually ridden: the share of the route between
+  // boarding and getting off.
   const totalKm = length(line, { units: "kilometers" });
-  const segmentKm = dropSnap.properties.location - pickupSnap.properties.location;
+  const segmentKm = dropAlong - pickupAlong;
   const fareRatio = totalKm > 0 ? segmentKm / totalKm : 1;
   // Never below the minimum fare, never above the full ride's price.
   const passengerFare = Math.min(
@@ -77,5 +123,5 @@ export function matchRide(ride, pickup, drop, { pickupRadiusKm = 10, corridorKm 
     Math.max(getPricing().minFare, Math.round(ride.pricePerSeat * fareRatio))
   );
 
-  return { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare };
+  return { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare, pickupStop, dropStop };
 }

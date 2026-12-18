@@ -1,16 +1,17 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Alert, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { pickAndUploadImage } from "../utils/uploadImage";
-import { CameraIcon, IdCardIcon, ShieldCheckIcon } from "./icons";
+import { IdCardIcon, ShieldCheckIcon } from "./icons";
+import PhotoPickRow from "./PhotoPickRow";
 
 /**
  * A driver's licence, reviewed by an admin. Needed to publish rides — unless
  * the user's KYC was itself done with a driving licence.
  */
-export default function DrivingLicenceCard() {
+export default function DrivingLicenceCard({ bare = false }: { bare?: boolean }) {
   const { user, refreshMe } = useAuth();
   const [number, setNumber] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
@@ -29,11 +30,11 @@ export default function DrivingLicenceCard() {
 
   async function submit() {
     if (number.replace(/[\s-]/g, "").length < 8) {
-      Alert.alert("Driving licence number daalo");
+      Alert.alert("Enter your driving licence number");
       return;
     }
     if (!photo || !photoBack) {
-      Alert.alert("Licence ke aage aur peeche dono ki photo lagao");
+      Alert.alert("Licence photos needed", "Please add photos of both the front and the back of your licence.");
       return;
     }
     setSubmitting(true);
@@ -44,7 +45,7 @@ export default function DrivingLicenceCard() {
       setPhoto(null);
       setPhotoBack(null);
     } catch (err: any) {
-      Alert.alert("Submit nahi hua", err?.response?.data?.message ?? err.message);
+      Alert.alert("Could not submit", err?.response?.data?.message ?? err.message);
     } finally {
       setSubmitting(false);
     }
@@ -52,26 +53,24 @@ export default function DrivingLicenceCard() {
 
   function photoRow(uri: string | null, uploading: boolean, onPress: () => void, label: string) {
     return (
-      <TouchableOpacity style={styles.photoRow} onPress={onPress} disabled={uploading || submitting}>
-        {uri ? (
-          <Image source={{ uri }} style={styles.thumb} />
-        ) : (
-          <View style={[styles.thumb, styles.thumbPlaceholder]}>
-            {uploading ? <ActivityIndicator color={colors.accent} /> : <CameraIcon size={18} color={colors.ink500} />}
-          </View>
-        )}
-        <Text style={styles.photoText}>{label}</Text>
-      </TouchableOpacity>
+      <PhotoPickRow
+        uri={uri}
+        uploading={uploading}
+        onPress={onPress}
+        label={label}
+        hint="All four corners visible, text readable"
+        disabled={submitting}
+      />
     );
   }
 
   return (
-    <View style={styles.card}>
+    <View style={bare ? undefined : styles.card}>
       {status === "verified" && (
         <View style={styles.stateRow}>
           <ShieldCheckIcon size={20} color={colors.accent} />
           <Text style={styles.verifiedText}>
-            Driving licence verified{coveredByKyc ? " (KYC se)" : ""}.
+            Driving licence verified{coveredByKyc ? " (through your ID verification)" : ""}
           </Text>
         </View>
       )}
@@ -79,7 +78,7 @@ export default function DrivingLicenceCard() {
       {status === "pending" && (
         <View style={styles.stateRow}>
           <IdCardIcon size={20} color={colors.amberDark} />
-          <Text style={styles.pendingText}>Licence review me hai — verify hote hi notification aayega.</Text>
+          <Text style={styles.pendingText}>Our team is reviewing your licence. We'll notify you once it's verified.</Text>
         </View>
       )}
 
@@ -87,10 +86,10 @@ export default function DrivingLicenceCard() {
         <>
           {status === "rejected" && (
             <Text style={styles.rejectedText}>
-              Reject ho gaya tha: {user?.drivingLicence?.rejectionReason || "Photo saaf nahi thi"}. Dobara bhejo.
+              We couldn't verify it: {user?.drivingLicence?.rejectionReason || "the photo was not clear"}. Please send it again.
             </Text>
           )}
-          <Text style={styles.helper}>Ride publish karni hai? Apna driving licence lagao — admin verify karega.</Text>
+          <Text style={styles.helper}>Add your driving licence. Our team verifies it, usually within a few hours.</Text>
           <TextInput
             style={styles.input}
             placeholder="Driving licence number"
@@ -100,19 +99,19 @@ export default function DrivingLicenceCard() {
             value={number}
             onChangeText={setNumber}
           />
-          {photoRow(photo, photoUploading, () => pick(setPhoto, setPhotoUploading), photo ? "Aage ki photo badlo" : "Licence ke aage ki photo")}
+          {photoRow(photo, photoUploading, () => pick(setPhoto, setPhotoUploading), "Front of your licence")}
           {photoRow(
             photoBack,
             photoBackUploading,
             () => pick(setPhotoBack, setPhotoBackUploading),
-            photoBack ? "Peeche ki photo badlo" : "Licence ke peeche ki photo"
+            "Back of your licence"
           )}
           <TouchableOpacity
             style={styles.button}
             onPress={submit}
             disabled={submitting || photoUploading || photoBackUploading}
           >
-            {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Licence bhejo</Text>}
+            {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Submit licence</Text>}
           </TouchableOpacity>
         </>
       )}

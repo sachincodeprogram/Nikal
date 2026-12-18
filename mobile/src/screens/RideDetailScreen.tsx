@@ -24,7 +24,8 @@ import {
 } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
 import { useFreshUser } from "../utils/useFreshUser";
-import { handleKycError, missingKycSteps, promptKyc } from "../utils/verification";
+import { useKycGate } from "../components/KycGate";
+import { isKycError } from "../utils/verification";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { placeLat, placeLng, Ride, RideStop, RideStops, User, Vehicle } from "../types";
@@ -69,6 +70,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
   const { user } = useFreshUser();
   const [ride, setRide] = useState<Ride | null>(null);
   const [booking, setBooking] = useState(false);
+  const kycGate = useKycGate();
   const [showActions, setShowActions] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dropKey, setDropKey] = useState<string | null>(null);
@@ -100,12 +102,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
   // a later pin, the end of the route or the place they searched for.
   async function book() {
     if (!ride) return;
-    const openProfile = () => navigation.navigate("Profile");
-    const missing = missingKycSteps(user);
-    if (missing.length) {
-      promptKyc(missing, "book a ride", openProfile);
-      return;
-    }
+    if (!(await kycGate.ensure("passenger"))) return;
     const point = ridePickupPoints(ride).find((p) => pointKey(p._id) === selectedKey);
     if (!point) {
       Alert.alert("Pickup point chuno", "Map ya list me se woh jagah chuno jahan aap driver se miloge.");
@@ -144,7 +141,9 @@ export default function RideDetailScreen({ route, navigation }: Props) {
           { text: "Theek hai", style: "cancel" },
           { text: "My Bookings", onPress: () => navigation.navigate("MyBookings") },
         ]);
-      } else if (!handleKycError(err, "book a ride", () => navigation.navigate("Profile"))) {
+      } else if (isKycError(err)) {
+        kycGate.show("passenger");
+      } else {
         Alert.alert("Booking nahi hui", data?.message ?? err.message);
       }
     } finally {
@@ -519,6 +518,7 @@ export default function RideDetailScreen({ route, navigation }: Props) {
           )}
         </TouchableOpacity>
       </View>
+      {kycGate.sheet}
     </View>
   );
 }

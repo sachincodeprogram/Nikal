@@ -91,6 +91,7 @@ function Vehicles({ status }: { status: ReviewStatus }) {
               photos={[
                 { label: "RC", url: v.rcPhoto },
                 { label: "Insurance", url: v.insurancePhoto },
+                { label: "Plate selfie", url: v.plateSelfie },
                 { label: "Gaadi", url: v.photo },
               ]}
             />
@@ -118,6 +119,7 @@ function Vehicles({ status }: { status: ReviewStatus }) {
             `RC par number ${pending.vehicle.plateNo} hai`,
             "Insurance abhi valid hai (expiry date check ki)",
             "Gaadi ka model RC se milta hai",
+            "Plate selfie me driver aur number plate dono saaf dikh rahe hain",
           ]}
           confirmLabel="Verify karo"
           onConfirm={() => run(() => api.patch(`/admin/vehicles/${pending.vehicle._id}/verify`), `${pending.vehicle.plateNo} verified ✓`)}

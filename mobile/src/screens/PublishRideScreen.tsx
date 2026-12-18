@@ -17,7 +17,8 @@ import PickupPointPicker, { DraftPickupPoint } from "../components/PickupPointPi
 import RideMap from "../components/RideMap";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useFreshUser } from "../utils/useFreshUser";
-import { handleKycError, missingKycSteps, promptKyc } from "../utils/verification";
+import { useKycGate } from "../components/KycGate";
+import { isKycError, missingKycSteps } from "../utils/verification";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { Vehicle } from "../types";
 import { dateChoices, departureFor } from "../utils/dates";
@@ -84,6 +85,7 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
   const repeat = navRoute.params?.repeat;
   const { user } = useFreshUser();
   const kycMissing = missingKycSteps(user);
+  const kycGate = useKycGate();
   const insets = useSafeAreaInsets();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehicleId, setVehicleId] = useState<string | undefined>(repeat?.vehicleId);
@@ -241,10 +243,7 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
   }
 
   async function publish() {
-    if (kycMissing.length) {
-      promptKyc(kycMissing, "publish a ride", () => navigation.navigate("Profile"));
-      return;
-    }
+    if (!(await kycGate.ensure("driver"))) return;
     if (!vehicleId) {
       Alert.alert("Pehle ek vehicle add karo (Profile screen se)");
       return;
@@ -301,8 +300,9 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
         });
         successCount += 1;
       } catch (err: any) {
-        if (handleKycError(err, "publish a ride", () => navigation.navigate("Profile"))) {
+        if (isKycError(err)) {
           setSubmitting(false);
+          kycGate.show("driver");
           return;
         }
         lastError = err?.response?.data?.message ?? err.message;
@@ -374,13 +374,13 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
         </View>
       )}
       {kycMissing.length > 0 && (
-        <TouchableOpacity style={styles.kycNotice} onPress={() => navigation.navigate("Profile")} activeOpacity={0.85}>
+        <TouchableOpacity style={styles.kycNotice} onPress={() => navigation.navigate("Kyc", { mode: "driver" })} activeOpacity={0.85}>
           <IdCardIcon size={20} color={colors.amberDark} />
           <View style={{ flex: 1 }}>
             <Text style={styles.kycNoticeTitle}>Complete your KYC to publish rides</Text>
             <Text style={styles.kycNoticeText}>
               Pending: {kycMissing.map((m) => (m === "phone" ? "mobile number OTP verification" : "ID verification")).join(" and ")}.
-              Tap to complete it in your Profile.
+              Tap to complete verification.
             </Text>
           </View>
         </TouchableOpacity>
@@ -768,6 +768,7 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
           </>
         )}
       </TouchableOpacity>
+      {kycGate.sheet}
     </KeyboardScroll>
   );
 }

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { auth, optionalAuth } from "../middleware/auth.js";
+import { auth } from "../middleware/auth.js";
 import {
   createRide,
   getMyRides,
@@ -13,7 +13,7 @@ import {
 const router = Router();
 
 router.post("/", auth, createRide);
-router.get("/search", optionalAuth, searchRides);
+router.get("/search", auth, searchRides);
 router.get("/price-suggestion", getPriceSuggestion);
 router.get("/mine", auth, getMyRides);
 router.get("/:id/live", auth, getLiveTrip);

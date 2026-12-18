@@ -13,6 +13,7 @@ import {
   TicketIcon,
   UserIcon,
 } from "../components/icons";
+import { useKycGate } from "../components/KycGate";
 import UnreadBadge from "../components/UnreadBadge";
 import { useAuth } from "../context/AuthContext";
 import { useUnread } from "../context/UnreadContext";
@@ -73,6 +74,14 @@ export default function HomeScreen({ navigation }: Props) {
   };
   useFocusEffect(unread.refresh);
   const insets = useSafeAreaInsets();
+  const kycGate = useKycGate();
+
+  // Verified members only: passengers to search, drivers to publish.
+  async function open(screen: keyof RootStackParamList) {
+    if (screen === "Search" && !(await kycGate.ensure("passenger", "Search"))) return;
+    if (screen === "PublishRide" && !(await kycGate.ensure("driver", "PublishRide"))) return;
+    navigation.navigate(screen as any);
+  }
 
   return (
     <ScrollView
@@ -95,7 +104,7 @@ export default function HomeScreen({ navigation }: Props) {
         <Text style={styles.heroKicker}>Passenger</Text>
         <Text style={styles.heroTitle}>Search a ride</Text>
         <Text style={styles.heroSub}>Find drivers heading your way, right now</Text>
-        <TouchableOpacity style={styles.heroButton} onPress={() => navigation.navigate("Search")}>
+        <TouchableOpacity style={styles.heroButton} onPress={() => open("Search")}>
           <SearchIcon size={17} color={colors.accentDark} />
           <Text style={styles.heroButtonText}>Find a ride</Text>
         </TouchableOpacity>
@@ -103,7 +112,7 @@ export default function HomeScreen({ navigation }: Props) {
 
       <View style={styles.grid}>
         {ACTIONS.map((a) => (
-          <TouchableOpacity key={a.screen} style={styles.card} onPress={() => navigation.navigate(a.screen as any)}>
+          <TouchableOpacity key={a.screen} style={styles.card} onPress={() => open(a.screen)}>
             <View style={[styles.cardIcon, { backgroundColor: a.tint }]}>
               {a.icon(a.iconColor)}
               <UnreadBadge count={unreadOn[a.screen] ?? 0} />
@@ -127,6 +136,8 @@ export default function HomeScreen({ navigation }: Props) {
           </View>
         </TouchableOpacity>
       )}
+
+      {kycGate.sheet}
 
       <TouchableOpacity style={styles.logout} onPress={logout}>
         <LogOutIcon size={15} color={colors.danger} />

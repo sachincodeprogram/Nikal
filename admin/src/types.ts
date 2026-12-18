@@ -62,6 +62,7 @@ export interface Vehicle {
   photo?: string;
   rcPhoto?: string;
   insurancePhoto?: string;
+  plateSelfie?: string;
   verified: boolean;
   docsStatus?: ReviewStatus;
   rejectionReason?: string;

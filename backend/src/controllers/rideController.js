@@ -244,6 +244,10 @@ export const createRide = asyncHandler(async (req, res) => {
 });
 
 export const searchRides = asyncHandler(async (req, res) => {
+  // Only KYC-verified members may look for rides (same rule as booking).
+  const missingKyc = missingKycSteps(req.user);
+  if (missingKyc.length) return kycRequired(res, missingKyc, "search for rides");
+
   const { fromLat, fromLng, toLat, toLng, date } = req.query;
 
   if (!fromLat || !fromLng || !toLat || !toLng || !date) {

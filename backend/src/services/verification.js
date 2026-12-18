@@ -4,7 +4,7 @@
 //                  POST /users/me/phone), so having one means it was verified.
 //   2. "identity": ID verified (DigiLocker, instant DL check, or an admin).
 //
-// Passengers need complete KYC to book; drivers need complete KYC (plus a
+// Passengers need complete KYC to search and book; drivers need complete KYC (plus a
 // verified driving licence and vehicle, checked separately) to publish.
 // The API and the app use the same rule, so nobody is told they can go
 // ahead and then refused.
@@ -32,7 +32,7 @@ const LABELS = { phone: "mobile number OTP verification", identity: "ID verifica
 
 export function kycMessage(missing, action) {
   const list = missing.map((m) => LABELS[m]).join(" and ");
-  return `Please complete your KYC (${list}) in your Profile before you ${action}.`;
+  return `For everyone's safety, please complete your KYC (${list}) before you ${action}.`;
 }
 
 // The 403 body the app recognises (code + missing) to show its KYC prompt.

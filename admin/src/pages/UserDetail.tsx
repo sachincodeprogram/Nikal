@@ -375,6 +375,7 @@ export default function UserDetail({ id }: { id: string }) {
                   photos={[
                     { label: "RC", url: v.rcPhoto },
                     { label: "Insurance", url: v.insurancePhoto },
+                    { label: "Plate selfie", url: v.plateSelfie },
                     { label: "Gaadi", url: v.photo },
                   ]}
                 />
@@ -416,6 +417,7 @@ export default function UserDetail({ id }: { id: string }) {
           title={`${u.name} ki KYC verify karein?`}
           checklist={[
             "Selfie aur document ki photo ek hi insaan ki hai",
+            "Selfie me user ne apni ID haath me pakdi hai",
             "Document par naam profile ke naam se milta hai",
             "Document asli lagta hai aur saaf padha ja raha hai",
             ...(kyc?.docType === "aadhaar" ? ["Aadhaar masked hai (sirf last 4 digit dikh rahe hain)"] : []),

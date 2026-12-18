@@ -209,10 +209,11 @@ export default function AdminDriverDocsScreen() {
                 ["Gaadi", item.photo],
                 ["RC", item.rcPhoto],
                 ["Insurance", item.insurancePhoto],
+                ["Plate selfie", item.plateSelfie],
               ])}
               {actions(
                 () =>
-                  confirm(`${item.plateNo} verify karein? RC par number aur insurance ki date check ki?`, () =>
+                  confirm(`${item.plateNo} verify karein? RC par number, insurance ki date aur plate selfie check ki?`, () =>
                     api.patch(`/admin/vehicles/${item._id}/verify`)
                   ),
                 () => chooseReason(VEHICLE_REASONS, (reason) => api.patch(`/admin/vehicles/${item._id}/reject`, { reason }))

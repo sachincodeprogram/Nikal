@@ -418,3 +418,13 @@ export function IdCardIcon({ size = 18, color = "#3856C9" }: IconProps) {
     </Svg>
   );
 }
+
+export function LockIcon({ size = 14, color = "#6C7A78" }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={5} y={10.5} width={14} height={10} rx={2.2} fill={color} fillOpacity={0.14} stroke={color} strokeWidth={1.7} />
+      <Path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
+      <Line x1={12} y1={14.4} x2={12} y2={16.6} stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+    </Svg>
+  );
+}

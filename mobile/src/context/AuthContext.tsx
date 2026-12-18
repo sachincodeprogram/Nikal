@@ -18,7 +18,7 @@ interface AuthContextValue {
   // Firebase project is configured — see mobile/README "Firebase setup").
   loginWithFirebaseToken: (idToken: string, name?: string) => Promise<void>;
   logout: () => Promise<void>;
-  refreshMe: () => Promise<void>;
+  refreshMe: () => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -84,9 +84,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signOut(auth).catch(() => {});
   }
 
-  async function refreshMe() {
+  async function refreshMe(): Promise<User> {
     const { data } = await api.get("/users/me");
     setUser(data);
+    return data;
   }
 
   return (

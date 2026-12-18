@@ -3,10 +3,12 @@ import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
 import { CalendarIcon, PinIcon, SearchIcon } from "../components/icons";
+import { useKycGate } from "../components/KycGate";
 import LocationAutocomplete, { Place } from "../components/LocationAutocomplete";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { dateChoices, todayKey } from "../utils/dates";
+import { isKycError } from "../utils/verification";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Search">;
 
@@ -18,19 +20,22 @@ export default function SearchScreen({ navigation }: Props) {
   const [date, setDate] = useState(todayKey);
   const choices = useMemo(() => dateChoices(SEARCH_DAYS), []);
   const [loading, setLoading] = useState(false);
+  const kycGate = useKycGate();
 
   async function search() {
     if (!from || !to) {
       Alert.alert("From/To address chunna zaroori hai");
       return;
     }
+    if (!(await kycGate.ensure("passenger"))) return;
     setLoading(true);
     try {
       const query = { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date, tzOffset: new Date().getTimezoneOffset() };
       const { data } = await api.get("/rides/search", { params: query });
       navigation.navigate("RideResults", { rides: data, dropTo: { name: to.name, lat: to.lat, lng: to.lng }, query });
     } catch (err: any) {
-      Alert.alert("Search failed", err?.response?.data?.message ?? err.message);
+      if (isKycError(err)) kycGate.show("passenger");
+      else Alert.alert("Search failed", err?.response?.data?.message ?? err.message);
     } finally {
       setLoading(false);
     }
@@ -100,6 +105,7 @@ export default function SearchScreen({ navigation }: Props) {
           </>
         )}
       </TouchableOpacity>
+      {kycGate.sheet}
     </View>
   );
 }

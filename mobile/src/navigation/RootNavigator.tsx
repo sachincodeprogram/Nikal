@@ -14,6 +14,7 @@ import AdminUsersScreen from "../screens/AdminUsersScreen";
 import ChatScreen from "../screens/ChatScreen";
 import DriverRidesScreen from "../screens/DriverRidesScreen";
 import HomeScreen from "../screens/HomeScreen";
+import KycScreen from "../screens/KycScreen";
 import LoginScreen from "../screens/LoginScreen";
 import MyBookingsScreen from "../screens/MyBookingsScreen";
 import ProfileScreen from "../screens/ProfileScreen";
@@ -26,9 +27,13 @@ import RideResultsScreen from "../screens/RideResultsScreen";
 import SearchScreen from "../screens/SearchScreen";
 import { colors, fonts } from "../theme";
 import { Ride, RideTemplate } from "../types";
+import type { KycMode } from "../utils/verification";
 
 // Where the passenger searched to: offered as a place to get off.
 export type SearchPlace = { name: string; lat: number; lng: number };
+
+// Where the KYC screen leads once the member is verified.
+export type KycNext = "Search" | "PublishRide";
 
 export type RootStackParamList = {
   Login: undefined;
@@ -41,6 +46,7 @@ export type RootStackParamList = {
   DriverRides: undefined;
   RateTrip: { bookingId: string; rateeName?: string };
   Profile: undefined;
+  Kyc: { mode?: KycMode; next?: KycNext } | undefined;
   UserProfile: { userId: string; name?: string };
   Chat: { bookingId: string; otherUserName?: string };
   LiveTrip: { rideId: string };
@@ -112,6 +118,7 @@ export default function RootNavigator() {
           <Stack.Screen name="RateTrip" component={RateTripScreen} options={{ title: "Rate Trip" }} />
           <Stack.Screen name="LiveTrip" component={LiveTripScreen} options={{ title: "Live Trip" }} />
           <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
+          <Stack.Screen name="Kyc" component={KycScreen} options={{ title: "KYC Verification" }} />
           <Stack.Screen name="UserProfile" component={UserProfileScreen} options={{ title: "Profile" }} />
           <Stack.Screen
             name="Chat"

@@ -16,6 +16,9 @@ const vehicleSchema = new Schema(
     verified: { type: Boolean, default: false },
     rcPhoto: { type: String },
     insurancePhoto: { type: String },
+    // A live selfie of the driver with the vehicle, number plate readable,
+    // so an admin can tell the vehicle really is theirs.
+    plateSelfie: { type: String },
     docsStatus: {
       type: String,
       enum: ["unsubmitted", "pending", "verified", "rejected"],

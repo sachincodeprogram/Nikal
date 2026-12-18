@@ -22,10 +22,10 @@ describe("missingKycSteps", () => {
 describe("kycMessage", () => {
   test("names the missing KYC steps", () => {
     expect(kycMessage(["phone"], "publish a ride")).toBe(
-      "Please complete your KYC (mobile number OTP verification) in your Profile before you publish a ride."
+      "For everyone's safety, please complete your KYC (mobile number OTP verification) before you publish a ride."
     );
     expect(kycMessage(["phone", "identity"], "book a ride")).toBe(
-      "Please complete your KYC (mobile number OTP verification and ID verification) in your Profile before you book a ride."
+      "For everyone's safety, please complete your KYC (mobile number OTP verification and ID verification) before you book a ride."
     );
   });
 });

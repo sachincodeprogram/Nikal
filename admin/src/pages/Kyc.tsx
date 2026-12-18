@@ -129,6 +129,7 @@ export default function Kyc({ route }: { route: Route }) {
           title={`${verifying.name} ki KYC verify karein?`}
           checklist={[
             "Selfie aur document ki photo ek hi insaan ki hai",
+            "Selfie me user ne apni ID haath me pakdi hai",
             "Document par naam profile ke naam se milta hai",
             "Document asli lagta hai aur saaf padha ja raha hai",
           ]}

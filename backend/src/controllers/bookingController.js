@@ -125,6 +125,7 @@ export const createBooking = asyncHandler(async (req, res) => {
     dropPointId: dropChoice.dropPointId,
     amount: match.passengerFare * seats,
     status: autoConfirm ? "confirmed" : "pending",
+    respondedAt: autoConfirm ? new Date() : undefined,
     });
   } catch (err) {
     if (autoConfirm) await giveSeatsBack(ride._id, seats);
@@ -178,6 +179,7 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   }
 
   booking.status = status;
+  booking.respondedAt = new Date();
   await booking.save();
   if (ride) notifyBookingDecision(ride, booking);
   if (status === "confirmed") refreshTripPlan(booking.rideId);

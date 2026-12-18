@@ -35,6 +35,9 @@ const bookingSchema = new Schema(
       default: "pending",
     },
     paymentId: { type: Schema.Types.ObjectId, ref: "Payment" },
+    // When the booking was confirmed or rejected (right away for
+    // auto-approved rides, otherwise when the driver decided).
+    respondedAt: { type: Date },
     // Set when status becomes "cancelled": who cancelled and why.
     cancellation: cancellationSchema,
   },

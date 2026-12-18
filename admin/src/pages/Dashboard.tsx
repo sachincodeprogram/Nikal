@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import SignupsChart from "../components/SignupsChart";
-import { PageHeader } from "../components/ui";
+import { Avatar, Badge, LastSeen, PageHeader, When } from "../components/ui";
 import { formatInr, formatNum } from "../format";
+import { kycSteps } from "../kyc";
 import { navigate } from "../router";
 import { Stats } from "../types";
 
@@ -50,6 +51,11 @@ export default function Dashboard() {
       <div className="tiles">
         <Tile label="Total users" value={formatNum(stats.users)} sub={`${formatNum(stats.verifiedUsers)} ID verified`} />
         <Tile
+          label="Active users (24 ghante)"
+          value={formatNum(stats.activeToday ?? 0)}
+          sub={`${formatNum(stats.activeWeek ?? 0)} pichhle 7 din me`}
+        />
+        <Tile
           label="KYC complete (Mobile OTP + ID)"
           value={formatNum(stats.kycComplete)}
           sub={`${formatNum(stats.phoneUnverified)} ka mobile verified nahi`}
@@ -78,6 +84,44 @@ export default function Dashboard() {
         </div>
         <SignupsChart data={stats.signupsByDay} />
       </section>
+
+      {stats.recentUsers?.length > 0 && (
+        <section className="card">
+          <div className="card-head">
+            <h2>Sabse naye users</h2>
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate("/users")}>
+              Sab users dekho →
+            </button>
+          </div>
+          <div className="recent-users">
+            {stats.recentUsers.map((u) => {
+              const k = kycSteps(u);
+              return (
+                <button key={u._id} className="recent-user" onClick={() => navigate(`/users/${u._id}`)}>
+                  <Avatar name={u.name} src={u.photo} size="sm" />
+                  <span className="who">
+                    <strong>{u.name}</strong>
+                    <span className="muted small">{u.phone ?? u.email ?? "—"}</span>
+                  </span>
+                  <span className="hide-sm">
+                    <When iso={u.createdAt} prefix="Joined" />
+                  </span>
+                  <span className="hide-sm">
+                    <LastSeen iso={u.lastActiveAt} />
+                  </span>
+                  {u.banned ? (
+                    <Badge status="banned" label="blocked" />
+                  ) : k.complete ? (
+                    <Badge status="verified" label="KYC complete" />
+                  ) : (
+                    <Badge status="pending" label={`KYC ${k.done}/2`} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </>
   );
 }

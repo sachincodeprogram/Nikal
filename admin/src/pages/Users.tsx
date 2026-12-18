@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Avatar, Badge, ConfirmDialog, ListState, PageHeader, Pagination, RejectDialog, Tabs, useAction, usePaginated } from "../components/ui";
-import { contact, formatDate } from "../format";
+import { Avatar, Badge, ConfirmDialog, LastSeen, ListState, PageHeader, Pagination, RejectDialog, Tabs, useAction, usePaginated, When } from "../components/ui";
+import { deviceLabel } from "../format";
 import { kycSteps } from "../kyc";
 import { BLOCK_REASONS } from "../reasons";
 import { navigate, Route } from "../router";
@@ -92,9 +92,10 @@ export default function Users({ route }: { route: Route }) {
                 <th>User</th>
                 <th>Account</th>
                 <th>KYC</th>
-                <th>Licence</th>
                 <th>Role</th>
+                <th>Activity</th>
                 <th>Joined</th>
+                <th>Last active</th>
                 <th />
               </tr>
             </thead>
@@ -109,7 +110,8 @@ export default function Users({ route }: { route: Route }) {
                         <button className="link-cell" onClick={(e) => (e.stopPropagation(), open(u))}>
                           <strong>{u.name}</strong>
                           {u.isAdmin && <span className="badge badge-info">admin</span>}
-                          <span className="muted small">{contact(u)}</span>
+                          {u.phone && <span className="muted small">{u.phone}</span>}
+                          {u.email && <span className="muted small">{u.email}</span>}
                         </button>
                       </div>
                     </td>
@@ -126,13 +128,37 @@ export default function Users({ route }: { route: Route }) {
                       <KycCell u={u} />
                     </td>
                     <td>
-                      <Badge status={u.drivingLicence?.status ?? "unsubmitted"} />
+                      <div className="stack">
+                        <span>{u.role === "driver" ? "Driver" : "Passenger"}</span>
+                        {(u.role === "driver" || (u.drivingLicence?.status ?? "unsubmitted") !== "unsubmitted") && (
+                          <span title="Driving licence">
+                            <Badge status={u.drivingLicence?.status ?? "unsubmitted"} label={`DL ${u.drivingLicence?.status ?? "unsubmitted"}`} />
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td>{u.role === "driver" ? "Driver" : "Passenger"}</td>
-                    <td className="nowrap">{formatDate(u.createdAt)}</td>
+                    <td className="counts">
+                      <span className="block">
+                        <strong>{u.activity?.rides ?? 0}</strong> <span className="muted">rides publish</span>
+                      </span>
+                      <span className="block">
+                        <strong>{u.activity?.bookings ?? 0}</strong> <span className="muted">bookings</span>
+                      </span>
+                    </td>
+                    <td>
+                      <When iso={u.createdAt} />
+                    </td>
+                    <td>
+                      <LastSeen iso={u.lastActiveAt} />
+                      {u.device?.appVersion && (
+                        <span className="device" title={deviceLabel(u.device)}>
+                          {deviceLabel({ ...u.device, model: undefined })}
+                        </span>
+                      )}
+                    </td>
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       <button className="btn btn-ghost btn-sm" onClick={() => open(u)}>
-                        Documents dekho
+                        Dekho
                       </button>
                       {canBlock &&
                         (u.banned ? (

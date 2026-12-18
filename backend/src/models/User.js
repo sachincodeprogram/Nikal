@@ -47,6 +47,8 @@ const userSchema = new Schema(
       // against the licence photo, the name on the government record, and
       // how many paid attempts the user has used.
       selfie: { type: String },
+      // When the KYC was approved or rejected (by an admin or automatically).
+      reviewedAt: { type: Date },
       verifiedVia: { type: String, enum: ["manual", "digilocker", "cashfree_dl"] },
       verifiedName: { type: String },
       autoAttempts: { type: Number, default: 0 },
@@ -64,6 +66,18 @@ const userSchema = new Schema(
       },
       rejectionReason: { type: String },
       submittedAt: { type: Date },
+      reviewedAt: { type: Date },
+    },
+    // Seen by admins only: when the user last signed in and last used the
+    // app, and the phone/app they used (see middleware/activity.js).
+    lastLoginAt: { type: Date },
+    lastActiveAt: { type: Date },
+    device: {
+      platform: { type: String },
+      osVersion: { type: String },
+      model: { type: String },
+      appVersion: { type: String },
+      appBuild: { type: String },
     },
   },
   { timestamps: true }

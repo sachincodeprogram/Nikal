@@ -28,6 +28,13 @@ export interface User extends Person {
   avgRating: number;
   ratingCount: number;
   createdAt: string;
+  gender?: "male" | "female" | "other";
+  bio?: string;
+  lastLoginAt?: string;
+  lastActiveAt?: string;
+  device?: { platform?: string; osVersion?: string; model?: string; appVersion?: string; appBuild?: string };
+  // Users list only: rides published and bookings made.
+  activity?: { rides: number; bookings: number };
   kyc?: {
     docType?: "aadhaar" | "driving_license" | "passport" | "voter_id";
     docNumber?: string;
@@ -39,6 +46,7 @@ export interface User extends Person {
     submittedAt?: string;
     verifiedVia?: "manual" | "digilocker" | "cashfree_dl";
     verifiedName?: string;
+    reviewedAt?: string;
   };
   drivingLicence?: {
     number?: string;
@@ -47,6 +55,7 @@ export interface User extends Person {
     status: ReviewStatus;
     rejectionReason?: string;
     submittedAt?: string;
+    reviewedAt?: string;
   };
 }
 
@@ -72,7 +81,20 @@ export interface Vehicle {
 export interface UserDetail {
   user: User;
   vehicles: Omit<Vehicle, "userId">[];
-  stats: { ridesPublished: number; bookingsAsPassenger: number; reportsAgainst: number; ratingsGiven: number };
+  stats: {
+    ridesPublished: number;
+    bookingsAsPassenger: number;
+    reportsAgainst: number;
+    ratingsGiven: number;
+    tripsAsPassenger: number;
+    tripsAsDriver: number;
+    cancellations: number;
+    spent: number;
+    earned: number;
+    passengersCarried: number;
+    lastBookingAt: string | null;
+    lastRideAt: string | null;
+  };
   reviewsReceived: Rating[];
   reviewsGiven: Rating[];
 }
@@ -109,7 +131,7 @@ export interface Cancellation {
 export interface Ride {
   _id: string;
   driverId: Person | null;
-  vehicleId: { make: string; model: string; plateNo: string; type: string } | null;
+  vehicleId: { make: string; model: string; plateNo: string; type: string; color?: string } | null;
   from: Place;
   to: Place;
   departureAt: string;
@@ -133,7 +155,9 @@ export interface Booking {
   drop?: { name?: string };
   status: "pending" | "confirmed" | "rejected" | "cancelled" | "completed";
   cancellation?: Cancellation;
+  respondedAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Report {
@@ -172,6 +196,9 @@ export interface Stats {
   kycComplete: number;
   phoneUnverified: number;
   ratings: { count: number; avg: number | null; low: number };
+  activeToday: number;
+  activeWeek: number;
+  recentUsers: User[];
 }
 
 /* ---------- Pricing ---------- */

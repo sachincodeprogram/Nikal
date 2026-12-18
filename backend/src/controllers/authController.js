@@ -1,5 +1,6 @@
 import { getFirebaseAdmin } from "../config/firebase.js";
 import User from "../models/User.js";
+import { deviceChanges } from "../middleware/activity.js";
 import { signToken } from "../utils/jwt.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
@@ -28,6 +29,12 @@ export const firebaseLogin = asyncHandler(async (req, res) => {
       photo: decoded.picture,
     });
   }
+
+  // For the admin panel: last sign-in, and the phone/app it came from.
+  const now = new Date();
+  const seen = { lastLoginAt: now, lastActiveAt: now, ...deviceChanges(req, user) };
+  await User.updateOne({ _id: user._id }, { $set: seen });
+  user.set(seen);
 
   const token = signToken(user);
   res.json({ token, user });

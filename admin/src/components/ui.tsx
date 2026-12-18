@@ -1,6 +1,33 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "../api";
+import { formatDate, formatFull, formatTime, lastSeen } from "../format";
 import { Paginated } from "../types";
+
+/* ---------- Dates ---------- */
+
+// A date on one line and its time underneath, with the full moment on hover.
+export function When({ iso, prefix }: { iso?: string | null; prefix?: string }) {
+  if (!iso) return <span className="muted">—</span>;
+  return (
+    <span className="when" title={formatFull(iso)}>
+      {prefix && <span className="when-label">{prefix}</span>}
+      <span>{formatDate(iso)}</span>
+      <span className="muted small">{formatTime(iso)}</span>
+    </span>
+  );
+}
+
+// "● Abhi online" / "● 3 ghante pehle": how recently a user used the app.
+export function LastSeen({ iso }: { iso?: string | null }) {
+  const s = lastSeen(iso);
+  if (s.tone === "none") return <span className="muted small">Abhi tak nahi</span>;
+  return (
+    <span className={`seen seen-${s.tone}`} title={formatFull(iso)}>
+      <i aria-hidden />
+      {s.label}
+    </span>
+  );
+}
 
 /* ---------- Badge ---------- */
 

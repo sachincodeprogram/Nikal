@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { Avatar, Badge, ConfirmDialog, Copyable, PhotoStrip, RejectDialog, useAction } from "../components/ui";
-import { DOC_LABELS, formatDate, formatDateTime, timeAgo } from "../format";
+import { Avatar, Badge, ConfirmDialog, Copyable, LastSeen, PhotoStrip, RejectDialog, useAction } from "../components/ui";
+import { DOC_LABELS, deviceLabel, formatDate, formatDateTime, formatFull, formatInr, timeAgo } from "../format";
 import { BLOCK_REASONS, KYC_REASONS, LICENCE_REASONS, VEHICLE_REASONS, VERIFIED_VIA } from "../reasons";
 import { navigate } from "../router";
 import { Rating, ReviewStatus, UserDetail as Detail, Vehicle } from "../types";
@@ -71,6 +71,7 @@ export default function UserDetail({ id }: { id: string }) {
             <div className="summary-top">
               <Avatar name={u.name} src={u.photo} size="xl" />
               <h1>{u.name}</h1>
+              <LastSeen iso={u.lastActiveAt} />
               <div className="badge-row">
                 {u.banned ? <Badge status="banned" label="Blocked" /> : <Badge status="verified" label="Active" />}
                 {u.isAdmin && <span className="badge badge-info">Admin</span>}
@@ -130,16 +131,40 @@ export default function UserDetail({ id }: { id: string }) {
                 <dt>Role</dt>
                 <dd>{u.role === "driver" ? "Driver" : "Passenger"}</dd>
               </div>
+              {u.gender && (
+                <div>
+                  <dt>Gender</dt>
+                  <dd>{GENDER[u.gender]}</dd>
+                </div>
+              )}
               <div>
                 <dt>Joined</dt>
-                <dd title={formatDateTime(u.createdAt)}>
-                  {formatDate(u.createdAt)} <span className="muted">· {timeAgo(u.createdAt)}</span>
+                <dd>
+                  {formatFull(u.createdAt)} <span className="muted">· {timeAgo(u.createdAt)}</span>
                 </dd>
+              </div>
+              <div>
+                <dt>Last login</dt>
+                <dd>{u.lastLoginAt ? <>{formatFull(u.lastLoginAt)} <span className="muted">· {timeAgo(u.lastLoginAt)}</span></> : <span className="muted">—</span>}</dd>
+              </div>
+              <div>
+                <dt>Last active</dt>
+                <dd>{u.lastActiveAt ? <>{formatFull(u.lastActiveAt)} <span className="muted">· {timeAgo(u.lastActiveAt)}</span></> : <span className="muted">—</span>}</dd>
+              </div>
+              <div>
+                <dt>Device</dt>
+                <dd>{deviceLabel(u.device) || <span className="muted">App ke naye version se pata chalega</span>}</dd>
               </div>
               <div>
                 <dt>Rating</dt>
                 <dd>{u.ratingCount ? `★ ${u.avgRating.toFixed(1)} (${u.ratingCount} reviews)` : "Abhi koi review nahi"}</dd>
               </div>
+              {u.bio && (
+                <div>
+                  <dt>Bio</dt>
+                  <dd>{u.bio}</dd>
+                </div>
+              )}
               <div>
                 <dt>User ID</dt>
                 <dd>
@@ -172,7 +197,41 @@ export default function UserDetail({ id }: { id: string }) {
                 <strong>{stats.ratingsGiven ?? 0}</strong>
                 <span>Reviews diye</span>
               </div>
+              <div>
+                <strong>{stats.tripsAsPassenger ?? 0}</strong>
+                <span>Trips (passenger)</span>
+              </div>
+              <div>
+                <strong>{stats.tripsAsDriver ?? 0}</strong>
+                <span>Trips (driver)</span>
+              </div>
+              <div className={(stats.cancellations ?? 0) >= 3 ? "alert" : undefined}>
+                <strong>{stats.cancellations ?? 0}</strong>
+                <span>Cancellations</span>
+              </div>
+              <div>
+                <strong>{stats.passengersCarried ?? 0}</strong>
+                <span>Passengers le gaye</span>
+              </div>
             </div>
+            <dl className="kv kv-compact">
+              <div>
+                <dt>Kharch (passenger)</dt>
+                <dd>{formatInr(stats.spent ?? 0)}</dd>
+              </div>
+              <div>
+                <dt>Kamai (driver)</dt>
+                <dd>{formatInr(stats.earned ?? 0)}</dd>
+              </div>
+              <div>
+                <dt>Last booking</dt>
+                <dd>{stats.lastBookingAt ? formatFull(stats.lastBookingAt) : <span className="muted">—</span>}</dd>
+              </div>
+              <div>
+                <dt>Last ride publish</dt>
+                <dd>{stats.lastRideAt ? formatFull(stats.lastRideAt) : <span className="muted">—</span>}</dd>
+              </div>
+            </dl>
           </section>
 
           <section className="card">
@@ -243,6 +302,7 @@ export default function UserDetail({ id }: { id: string }) {
             title="KYC Step 2 · ID verification"
             status={kycStatus}
             submittedAt={kyc?.submittedAt}
+            reviewedAt={kyc?.status === "verified" || kyc?.status === "rejected" ? kyc.reviewedAt : undefined}
             empty={!kyc || kyc.status === "unsubmitted" ? "User ne abhi KYC submit nahi ki." : undefined}
           >
             {kyc && kyc.status !== "unsubmitted" && (
@@ -300,6 +360,7 @@ export default function UserDetail({ id }: { id: string }) {
             title="Driving licence"
             status={dlStatus}
             submittedAt={dl?.submittedAt}
+            reviewedAt={dl?.status === "verified" || dl?.status === "rejected" ? dl.reviewedAt : undefined}
             empty={
               dlCoveredByKyc && (!dl || dl.status === "unsubmitted")
                 ? "KYC driving licence se hui hai — alag licence ki zaroorat nahi."
@@ -523,12 +584,14 @@ function DocSection({
   title,
   status,
   submittedAt,
+  reviewedAt,
   empty,
   children,
 }: {
   title: string;
   status?: ReviewStatus;
   submittedAt?: string;
+  reviewedAt?: string;
   empty?: string;
   children: React.ReactNode;
 }) {
@@ -537,7 +600,12 @@ function DocSection({
       <div className="doc-head">
         <div>
           <h2>{title}</h2>
-          {submittedAt && !empty && <span className="muted small">Submit hua {formatDateTime(submittedAt)}</span>}
+          {submittedAt && !empty && (
+            <span className="muted small">
+              Submit hua {formatFull(submittedAt)}
+              {reviewedAt && ` · ${status === "rejected" ? "Reject" : "Verify"} hua ${formatFull(reviewedAt)}`}
+            </span>
+          )}
         </div>
         {status && <Badge status={status} />}
       </div>
@@ -545,6 +613,8 @@ function DocSection({
     </section>
   );
 }
+
+const GENDER: Record<string, string> = { male: "Male", female: "Female", other: "Other" };
 
 function CheckItem({ ok, label, status, badge }: { ok: boolean; label: string; status: ReviewStatus; badge?: string }) {
   return (

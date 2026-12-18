@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, ConfirmDialog, ListState, PageHeader, Pagination, Tabs, useAction, usePaginated } from "../components/ui";
-import { contact, formatDateTime, formatInr, timeAgo } from "../format";
+import { Badge, ConfirmDialog, ListState, PageHeader, Pagination, Tabs, useAction, usePaginated, When } from "../components/ui";
+import { contact, formatFull, formatInr, timeAgo } from "../format";
+import { navigate } from "../router";
 import { Booking, Cancellation, Payout, Report, Ride } from "../types";
 
 const CANCELLED_BY: Record<string, string> = { passenger: "Passenger", driver: "Driver", admin: "Admin", system: "Auto" };
@@ -15,7 +16,23 @@ function CancelReason({ c }: { c?: Cancellation }) {
       {by}: {c.reasonLabel}
       {c.late ? " · late" : ""}
       {c.note ? " · note" : ""}
+      {c.at && <span className="block">{formatFull(c.at)}</span>}
     </span>
+  );
+}
+
+// Name (opens the user), then phone and email.
+function PersonCell({ p }: { p: { _id: string; name: string; phone?: string; email?: string } | null }) {
+  if (!p) return <>—</>;
+  return (
+    <>
+      <button className="link-cell nowrap" onClick={() => navigate(`/users/${p._id}`)}>
+        <strong>{p.name}</strong>
+      </button>
+      {p.phone && <span className="muted small block">{p.phone}</span>}
+      {p.email && <span className="muted small block">{p.email}</span>}
+      {!p.phone && !p.email && <span className="muted small block">{contact(p)}</span>}
+    </>
   );
 }
 
@@ -53,6 +70,7 @@ export function Rides() {
                 <th className="num">Seats</th>
                 <th className="num">Price/seat</th>
                 <th>Status</th>
+                <th>Publish hui</th>
               </tr>
             </thead>
             <tbody>
@@ -61,14 +79,17 @@ export function Rides() {
                   <td className="route">
                     {r.from.name} <span className="muted">→</span> {r.to.name}
                   </td>
-                  <td>{formatDateTime(r.departureAt)}</td>
                   <td>
-                    {r.driverId?.name ?? "—"}
-                    <span className="muted small block">{contact(r.driverId)}</span>
+                    <When iso={r.departureAt} />
+                  </td>
+                  <td>
+                    <PersonCell p={r.driverId} />
                   </td>
                   <td>
                     {r.vehicleId ? `${r.vehicleId.make} ${r.vehicleId.model}` : "—"}
-                    <span className="muted small block">{r.vehicleId?.plateNo}</span>
+                    <span className="muted small block">
+                      {[r.vehicleId?.plateNo, r.vehicleId?.color].filter(Boolean).join(" · ")}
+                    </span>
                   </td>
                   <td className="num">
                     {r.seatsTotal - r.seatsLeft}/{r.seatsTotal}
@@ -77,6 +98,9 @@ export function Rides() {
                   <td>
                     <Badge status={r.status} />
                     <CancelReason c={r.cancellation} />
+                  </td>
+                  <td>
+                    <When iso={r.createdAt} />
                   </td>
                 </tr>
               ))}
@@ -122,6 +146,7 @@ export function Bookings() {
                 <th className="num">Seats</th>
                 <th className="num">Amount</th>
                 <th>Status</th>
+                <th>Timeline</th>
               </tr>
             </thead>
             <tbody>
@@ -141,20 +166,32 @@ export function Bookings() {
                       "—"
                     )}
                   </td>
-                  <td>{formatDateTime(b.rideId?.departureAt)}</td>
                   <td>
-                    {b.passengerId?.name ?? "—"}
-                    <span className="muted small block">{contact(b.passengerId)}</span>
+                    <When iso={b.rideId?.departureAt} />
                   </td>
                   <td>
-                    {b.driverId?.name ?? "—"}
-                    <span className="muted small block">{contact(b.driverId)}</span>
+                    <PersonCell p={b.passengerId} />
+                  </td>
+                  <td>
+                    <PersonCell p={b.driverId} />
                   </td>
                   <td className="num">{b.seats}</td>
                   <td className="num">{formatInr(b.amount)}</td>
                   <td>
                     <Badge status={b.status} />
                     <CancelReason c={b.cancellation} />
+                  </td>
+                  <td>
+                    <ul className="timeline">
+                      <li title={formatFull(b.createdAt)}>
+                        <span>Booked</span> {formatFull(b.createdAt)}
+                      </li>
+                      {b.respondedAt && (
+                        <li title={formatFull(b.respondedAt)}>
+                          <span>{b.status === "rejected" ? "Rejected" : "Confirmed"}</span> {formatFull(b.respondedAt)}
+                        </li>
+                      )}
+                    </ul>
                   </td>
                 </tr>
               ))}

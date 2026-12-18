@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { trackActivity } from "./activity.js";
 
 export const auth = async (req, res, next) => {
   try {
@@ -17,6 +18,7 @@ export const auth = async (req, res, next) => {
     }
 
     req.user = user;
+    trackActivity(req, user);
     next();
   } catch (err) {
     res.status(401).json({ message: "Invalid or expired token" });
@@ -35,7 +37,10 @@ export const optionalAuth = async (req, _res, next) => {
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(payload.sub);
-    if (user && !user.banned) req.user = user;
+    if (user && !user.banned) {
+      req.user = user;
+      trackActivity(req, user);
+    }
   } catch {
     // invalid/expired token — treat the request as anonymous
   }

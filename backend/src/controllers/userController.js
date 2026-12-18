@@ -140,6 +140,7 @@ export const confirmDigilockerKyc = asyncHandler(async (req, res) => {
 
   req.user.isVerified = true;
   req.user.kyc.status = "verified";
+  req.user.kyc.reviewedAt = new Date();
   req.user.kyc.docType = "aadhaar";
   req.user.kyc.docNumber = status.digilockerUserDetails?.digilockerId;
   req.user.kyc.rejectionReason = undefined;
@@ -218,6 +219,7 @@ export const verifyDrivingLicenceKyc = asyncHandler(async (req, res) => {
 
   req.user.isVerified = true;
   req.user.kyc.status = "verified";
+  req.user.kyc.reviewedAt = new Date();
   req.user.kyc.docType = "driving_license";
   req.user.kyc.docNumber = dlNumber;
   req.user.kyc.docPhoto = undefined;

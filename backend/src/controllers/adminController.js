@@ -61,6 +61,9 @@ export const getStats = asyncHandler(async (req, res) => {
     kycComplete,
     phoneUnverified,
     ratingSummary,
+    activeToday,
+    activeWeek,
+    recentUsers,
   ] = await Promise.all([
     User.countDocuments(),
     User.countDocuments({ isVerified: true }),
@@ -92,6 +95,13 @@ export const getStats = asyncHandler(async (req, res) => {
         },
       },
     ]),
+    User.countDocuments({ lastActiveAt: { $gte: new Date(Date.now() - DAY_MS) } }),
+    User.countDocuments({ lastActiveAt: { $gte: new Date(Date.now() - 7 * DAY_MS) } }),
+    User.find()
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .select("name phone email photo role createdAt lastActiveAt kyc.status banned isAdmin device.appVersion")
+      .lean(),
   ]);
 
   const byDay = Object.fromEntries(signups.map((d) => [d._id, d.count]));
@@ -118,6 +128,9 @@ export const getStats = asyncHandler(async (req, res) => {
       avg: ratingSummary[0]?.avg ?? null,
       low: ratingSummary[0]?.low ?? 0,
     },
+    activeToday,
+    activeWeek,
+    recentUsers,
   });
 });
 
@@ -144,8 +157,21 @@ export const getUserDetail = asyncHandler(async (req, res) => {
   const user = await User.findById(id).populate("bannedBy", "name email phone");
   if (!user) return res.status(404).json({ message: "User not found" });
 
-  const [vehicles, ridesPublished, bookingsAsPassenger, reportsAgainst, reviewsReceived, reviewsGiven, ratingsGiven] =
-    await Promise.all([
+  const uid = user._id;
+  const [
+    vehicles,
+    ridesPublished,
+    bookingsAsPassenger,
+    reportsAgainst,
+    reviewsReceived,
+    reviewsGiven,
+    ratingsGiven,
+    asPassenger,
+    asDriver,
+    ridesByStatus,
+    lastBooking,
+    lastRide,
+  ] = await Promise.all([
       Vehicle.find({ userId: id }).sort({ createdAt: -1 }),
       Ride.countDocuments({ driverId: id }),
       Booking.countDocuments({ passengerId: id }),
@@ -153,11 +179,36 @@ export const getUserDetail = asyncHandler(async (req, res) => {
       Rating.find({ toUser: id }).sort({ createdAt: -1 }).limit(20).populate(RATING_POPULATE).lean(),
       Rating.find({ fromUser: id }).sort({ createdAt: -1 }).limit(20).populate(RATING_POPULATE).lean(),
       Rating.countDocuments({ fromUser: id }),
+      Booking.aggregate([{ $match: { passengerId: uid } }, { $group: { _id: "$status", count: { $sum: 1 }, amount: { $sum: "$amount" } } }]),
+      Booking.aggregate([
+        { $match: { driverId: uid, status: "completed" } },
+        { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: "$amount" } } },
+      ]),
+      Ride.aggregate([{ $match: { driverId: uid } }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+      Booking.findOne({ passengerId: uid }).sort({ createdAt: -1 }).select("createdAt").lean(),
+      Ride.findOne({ driverId: uid }).sort({ createdAt: -1 }).select("createdAt").lean(),
     ]);
+  const byStatus = Object.fromEntries(asPassenger.map((s) => [s._id, s]));
+  const ridesBy = Object.fromEntries(ridesByStatus.map((s) => [s._id, s.count]));
+  // Cancellations this user made: their own bookings, and their own rides.
+  const passengerCancels = await Booking.countDocuments({ passengerId: uid, status: "cancelled", "cancellation.by": "passenger" });
   res.json({
     user,
     vehicles,
-    stats: { ridesPublished, bookingsAsPassenger, reportsAgainst, ratingsGiven },
+    stats: {
+      ridesPublished,
+      bookingsAsPassenger,
+      reportsAgainst,
+      ratingsGiven,
+      tripsAsPassenger: byStatus.completed?.count ?? 0,
+      tripsAsDriver: ridesBy.completed ?? 0,
+      cancellations: passengerCancels + (ridesBy.cancelled ?? 0),
+      spent: byStatus.completed?.amount ?? 0,
+      earned: asDriver[0]?.amount ?? 0,
+      passengersCarried: asDriver[0]?.count ?? 0,
+      lastBookingAt: lastBooking?.createdAt ?? null,
+      lastRideAt: lastRide?.createdAt ?? null,
+    },
     reviewsReceived,
     reviewsGiven,
   });
@@ -181,13 +232,24 @@ export const listUsers = asyncHandler(async (req, res) => {
     ...(banned === "true" ? { banned: true } : banned === "false" ? { banned: { $ne: true } } : {}),
   };
   const result = await paginate(User, filter, paginationParams(req));
+  const ids = result.items.map((u) => u._id);
+  const [rides, bookings] = await Promise.all([
+    Ride.aggregate([{ $match: { driverId: { $in: ids } } }, { $group: { _id: "$driverId", count: { $sum: 1 } } }]),
+    Booking.aggregate([{ $match: { passengerId: { $in: ids } } }, { $group: { _id: "$passengerId", count: { $sum: 1 } } }]),
+  ]);
+  const ridesOf = Object.fromEntries(rides.map((r) => [String(r._id), r.count]));
+  const bookingsOf = Object.fromEntries(bookings.map((b) => [String(b._id), b.count]));
+  result.items = result.items.map((u) => ({
+    ...u,
+    activity: { rides: ridesOf[String(u._id)] ?? 0, bookings: bookingsOf[String(u._id)] ?? 0 },
+  }));
   res.json(result);
 });
 
 export const verifyUser = asyncHandler(async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { isVerified: true, "kyc.status": "verified", "kyc.verifiedVia": "manual", $unset: { "kyc.rejectionReason": 1 } },
+    { isVerified: true, "kyc.status": "verified", "kyc.verifiedVia": "manual", "kyc.reviewedAt": new Date(), $unset: { "kyc.rejectionReason": 1 } },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
@@ -203,7 +265,7 @@ export const rejectUserKyc = asyncHandler(async (req, res) => {
   const reason = req.body.reason || "Documents unclear";
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { isVerified: false, "kyc.status": "rejected", "kyc.rejectionReason": reason },
+    { isVerified: false, "kyc.status": "rejected", "kyc.rejectionReason": reason, "kyc.reviewedAt": new Date() },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
@@ -269,7 +331,7 @@ export const listDrivingLicences = asyncHandler(async (req, res) => {
 export const verifyDrivingLicence = asyncHandler(async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { "drivingLicence.status": "verified", $unset: { "drivingLicence.rejectionReason": 1 } },
+    { "drivingLicence.status": "verified", "drivingLicence.reviewedAt": new Date(), $unset: { "drivingLicence.rejectionReason": 1 } },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
@@ -285,7 +347,7 @@ export const rejectDrivingLicence = asyncHandler(async (req, res) => {
   const reason = req.body.reason || "Licence ki photo saaf nahi hai";
   const user = await User.findByIdAndUpdate(
     req.params.id,
-    { "drivingLicence.status": "rejected", "drivingLicence.rejectionReason": reason },
+    { "drivingLicence.status": "rejected", "drivingLicence.rejectionReason": reason, "drivingLicence.reviewedAt": new Date() },
     { new: true }
   );
   if (!user) return res.status(404).json({ message: "User not found" });
@@ -340,8 +402,8 @@ export const listRides = asyncHandler(async (req, res) => {
   const result = await paginate(Ride, filter, {
     ...paginationParams(req),
     populate: [
-      { path: "driverId", select: "name phone" },
-      { path: "vehicleId", select: "type make model plateNo" },
+      { path: "driverId", select: "name phone email" },
+      { path: "vehicleId", select: "type make model plateNo color" },
     ],
   });
   res.json(result);
@@ -354,8 +416,8 @@ export const listBookings = asyncHandler(async (req, res) => {
     ...paginationParams(req),
     populate: [
       { path: "rideId", select: "from to departureAt status" },
-      { path: "passengerId", select: "name phone" },
-      { path: "driverId", select: "name phone" },
+      { path: "passengerId", select: "name phone email" },
+      { path: "driverId", select: "name phone email" },
     ],
   });
   res.json(result);

@@ -12,6 +12,7 @@ import {
 import { api } from "../api/client";
 import { CalendarIcon, ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import UserActionsSheet from "../components/UserActionsSheet";
+import { CallButton, useContactActions } from "../components/ContactActions";
 import UnreadBadge from "../components/UnreadBadge";
 import { useUnread } from "../context/UnreadContext";
 import CancelSheet, { CancelPayload } from "../components/CancelSheet";
@@ -185,6 +186,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
   const unread = useUnread();
+  const contact = useContactActions();
 
   const load = useCallback(() => {
     api.get("/rides/mine").then(({ data }) => setRides(data));
@@ -330,13 +332,6 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           </Text>
                         </View>
                         <View style={styles.requestActions}>
-                          <TouchableOpacity
-                            style={styles.iconBtn}
-                            onPress={() => navigation.navigate("Chat", { bookingId: b._id, otherUserName: passenger?.name })}
-                          >
-                            <ChatIcon size={16} color={colors.blue} />
-                            <UnreadBadge count={unread.byBooking[b._id] ?? 0} />
-                          </TouchableOpacity>
                           <TouchableOpacity style={styles.approveBtn} onPress={() => decide(b._id, "confirmed")}>
                             <CheckIcon size={12} color={colors.white} />
                             <Text style={styles.approveText}>Approve</Text>
@@ -370,6 +365,12 @@ export default function DriverRidesScreen({ navigation }: Props) {
                           </Text>
                         </View>
                         <View style={styles.requestActions}>
+                          {OPEN_RIDE.includes(item.status) && (
+                            <CallButton
+                              onPress={() => contact.call(b._id, passenger?.name)}
+                              loading={contact.loadingId === b._id}
+                            />
+                          )}
                           <TouchableOpacity
                             style={styles.iconBtn}
                             onPress={() => navigation.navigate("Chat", { bookingId: b._id, otherUserName: passenger?.name })}
@@ -519,6 +520,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
         onConfirm={confirmCancel}
       />
 
+      {contact.sheet}
       <UserActionsSheet
         visible={!!actionsFor}
         onClose={() => setActionsFor(null)}

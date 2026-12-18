@@ -29,7 +29,14 @@ jest.unstable_mockModule("../models/Message.js", () => ({
   },
 }));
 
-const { getMessages, getUnread, markMessagesRead } = await import("./messageController.js");
+const people = { [P]: { name: "Priya", phone: "+919000000001" }, [D]: { name: "Dev", phone: "+919000000002" } };
+jest.unstable_mockModule("../models/User.js", () => ({
+  default: { findById: (id) => ({ select: () => lean(people[String(id)] ?? null) }) },
+}));
+const driving = new Set();
+jest.unstable_mockModule("../services/liveTrip.js", () => ({ isDriverDriving: (rideId) => driving.has(String(rideId)) }));
+
+const { getContact, getMessages, getUnread, markMessagesRead } = await import("./messageController.js");
 
 async function call(handler, user, params = {}) {
   let code = 200;
@@ -57,9 +64,10 @@ async function call(handler, user, params = {}) {
 
 beforeEach(() => {
   db.bookings = [
-    { _id: "b1", passengerId: P, driverId: D }, // P rides with D
-    { _id: "b2", passengerId: D, driverId: "u_other" }, // D is a passenger here
+    { _id: "b1", passengerId: P, driverId: D, status: "confirmed", rideId: "r1" }, // P rides with D
+    { _id: "b2", passengerId: D, driverId: "u_other", status: "pending", rideId: "r2" }, // D is a passenger here
   ];
+  driving.clear();
   const msg = (bookingId, to, readAt = null) => ({ bookingId, to, readAt });
   db.messages = [msg("b1", D), msg("b1", D), msg("b1", P), msg("b2", D), msg("b1", D, new Date())];
 });
@@ -85,4 +93,34 @@ test("strangers can't read or mark a chat", async () => {
   expect((await call(getMessages, X, { bookingId: "b1" })).code).toBe(403);
   expect((await call(markMessagesRead, X, { bookingId: "b1" })).code).toBe(403);
   expect((await call(getUnread, D)).body.total).toBe(3);
+});
+
+describe("contact (chat + call)", () => {
+  test("a confirmed booking shares the other person's number", async () => {
+    const { code, body } = await call(getContact, P, { bookingId: "b1" });
+    expect(code).toBe(200);
+    expect(body).toMatchObject({ canContact: true, reason: null, myRole: "passenger", driverDriving: false });
+    expect(body.other).toEqual({ name: "Dev", phone: "+919000000002" });
+    expect((await call(getContact, D, { bookingId: "b1" })).body).toMatchObject({
+      myRole: "driver",
+      other: { name: "Priya", phone: "+919000000001" },
+    });
+  });
+
+  test("says when the driver is driving", async () => {
+    driving.add("r1");
+    expect((await call(getContact, P, { bookingId: "b1" })).body.driverDriving).toBe(true);
+  });
+
+  test.each(["pending", "completed", "cancelled", "rejected"])("no number while the booking is %s", async (status) => {
+    db.bookings[0].status = status;
+    const { body } = await call(getContact, P, { bookingId: "b1" });
+    expect(body.canContact).toBe(false);
+    expect(body.other.phone).toBeNull();
+    expect(body.reason).toEqual(expect.any(String));
+  });
+
+  test("strangers get nothing", async () => {
+    expect((await call(getContact, X, { bookingId: "b1" })).code).toBe(403);
+  });
 });

@@ -1,9 +1,12 @@
 import Booking from "../models/Booking.js";
 import Message from "../models/Message.js";
+import User from "../models/User.js";
+import { canContact, contactClosedReason } from "../services/contact.js";
+import { isDriverDriving } from "../services/liveTrip.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
 async function bookingFor(req, res) {
-  const booking = await Booking.findById(req.params.bookingId).select("passengerId driverId");
+  const booking = await Booking.findById(req.params.bookingId).select("passengerId driverId status rideId");
   if (!booking) {
     res.status(404).json({ message: "Booking not found" });
     return null;
@@ -35,6 +38,27 @@ export const markMessagesRead = asyncHandler(async (req, res) => {
   if (!booking) return;
   await markRead(booking._id, req.user._id);
   res.json({ ok: true });
+});
+
+// Whether the two people on a booking may chat and call right now, and the
+// other person's mobile number, which is shared only while contact is open
+// (booking confirmed). Also says if the driver is driving at this moment,
+// so the app can ask the passenger to message instead of calling.
+export const getContact = asyncHandler(async (req, res) => {
+  const booking = await bookingFor(req, res);
+  if (!booking) return;
+  const iAmPassenger = booking.passengerId.toString() === req.user._id.toString();
+  const otherId = iAmPassenger ? booking.driverId : booking.passengerId;
+  const other = await User.findById(otherId).select("name phone").lean();
+  const open = canContact(booking);
+  res.json({
+    status: booking.status,
+    canContact: open,
+    reason: open ? null : contactClosedReason(booking.status, iAmPassenger ? "passenger" : "driver"),
+    myRole: iAmPassenger ? "passenger" : "driver",
+    other: { name: other?.name ?? null, phone: open ? other?.phone ?? null : null },
+    driverDriving: open && booking.rideId ? isDriverDriving(booking.rideId) : false,
+  });
 });
 
 // Unread messages for the red dots: per booking, and split by the role the

@@ -4,10 +4,11 @@ import Booking from "../models/Booking.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
 import { notifyUser } from "../services/push.js";
+import { canContact, contactClosedReason } from "../services/contact.js";
 import { attachLiveTrip, isDriverDriving, registerLiveTripHandlers } from "../services/liveTrip.js";
 
 async function isBookingParticipant(bookingId, userId) {
-  const booking = await Booking.findById(bookingId).select("passengerId driverId rideId");
+  const booking = await Booking.findById(bookingId).select("passengerId driverId rideId status");
   if (!booking) return null;
   const isParticipant = [booking.passengerId, booking.driverId].some((id) => id.toString() === userId);
   return isParticipant ? booking : null;
@@ -40,6 +41,11 @@ export const initSockets = (httpServer) => {
       if (!text?.trim()) return;
       const booking = await isBookingParticipant(bookingId, socket.userId);
       if (!booking) return;
+      // Chat is open only while the booking is confirmed.
+      if (!canContact(booking)) {
+        socket.emit("chat:notice", { bookingId, text: contactClosedReason(booking.status, booking.driverId?.toString() === socket.userId?.toString() ? "driver" : "passenger"), closed: true });
+        return;
+      }
 
       const to =
         booking.passengerId.toString() === socket.userId ? booking.driverId : booking.passengerId;
@@ -65,7 +71,7 @@ export const initSockets = (httpServer) => {
       if (fromPassenger && isDriverDriving(booking.rideId)) {
         socket.emit("chat:notice", {
           bookingId,
-          text: "Driver abhi gaadi chala rahe hain, isliye reply nahi kar payenge. Live trip me unki location dekho.",
+          text: "Your driver is on the road right now and will reply once it's safe to stop. You can follow their location in Live trip.",
         });
       }
     });

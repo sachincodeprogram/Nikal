@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import React, { useEffect, useRef, useState } from "react";
 import {
   FlatList,
+  Keyboard,
   Platform,
   StyleSheet,
   Text,
@@ -13,7 +14,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Socket } from "socket.io-client";
 import { api } from "../api/client";
 import { connectSocket } from "../api/socket";
-import { SendIcon } from "../components/icons";
+import { CallButton, BookingContact, fetchContact, useContactActions } from "../components/ContactActions";
+import { LockIcon, SendIcon } from "../components/icons";
 import { useAuth } from "../context/AuthContext";
 import { useUnread } from "../context/UnreadContext";
 import { RootStackParamList } from "../navigation/RootNavigator";
@@ -23,8 +25,8 @@ import { Message } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Chat">;
 
-export default function ChatScreen({ route }: Props) {
-  const { bookingId } = route.params;
+export default function ChatScreen({ route, navigation }: Props) {
+  const { bookingId, otherUserName } = route.params;
   const { user } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -34,7 +36,48 @@ export default function ChatScreen({ route }: Props) {
   const socketRef = useRef<Socket | null>(null);
   const listRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
+  // How far the chat starts below the top of the screen (status bar +
+  // header): the keyboard lift needs it, or the input ends up under the keyboard.
+  const rootRef = useRef<View>(null);
+  const [topOffset, setTopOffset] = useState(0);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const { setOpenChat, markRead } = useUnread();
+  // Chat and calls are open only while the booking is confirmed.
+  const [contact, setContact] = useState<BookingContact | null>(null);
+  // Already in the chat: "Send a message instead" just closes the sheet.
+  const contactActions = useContactActions(() => {});
+  const closed = contact ? !contact.canContact : false;
+
+  useEffect(() => {
+    let active = true;
+    fetchContact(bookingId)
+      .then((c) => active && setContact(c))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [bookingId]);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () =>
+        contact?.canContact ? (
+          <CallButton
+            tinted
+            onPress={() => contactActions.call(bookingId, otherUserName)}
+            loading={contactActions.loadingId === bookingId}
+          />
+        ) : null,
+    });
+  }, [navigation, contact?.canContact, contactActions.loadingId, bookingId, otherUserName]);
 
   // While this chat is on screen its messages count as read.
   useEffect(() => {
@@ -63,8 +106,10 @@ export default function ChatScreen({ route }: Props) {
           if (message.from !== user?._id) markRead(bookingId);
         }
       });
-      socket.on("chat:notice", (n: { bookingId: string; text: string }) => {
-        if (n.bookingId === bookingId) setNotice(n.text);
+      socket.on("chat:notice", (n: { bookingId: string; text: string; closed?: boolean }) => {
+        if (n.bookingId !== bookingId) return;
+        if (n.closed) fetchContact(bookingId).then(setContact).catch(() => {});
+        else setNotice(n.text);
       });
     });
 
@@ -80,13 +125,18 @@ export default function ChatScreen({ route }: Props) {
 
   function send() {
     const trimmed = text.trim();
-    if (!trimmed || !socketRef.current) return;
+    if (!trimmed || !socketRef.current || closed) return;
     socketRef.current.emit("message:send", { bookingId, text: trimmed });
     setText("");
   }
 
   return (
-    <KeyboardLift style={styles.screen} keyboardVerticalOffset={insets.top}>
+    <View
+      ref={rootRef}
+      style={styles.screen}
+      onLayout={() => rootRef.current?.measureInWindow((_x, y) => setTopOffset(y))}
+    >
+    <KeyboardLift style={styles.screen} keyboardVerticalOffset={topOffset}>
       <FlatList
         ref={listRef}
         style={styles.list}
@@ -95,7 +145,11 @@ export default function ChatScreen({ route }: Props) {
         keyExtractor={(m) => m._id}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          !loading ? <Text style={styles.emptyText}>Abhi koi message nahi hai — "Namaste" bolke shuru karein!</Text> : null
+          !loading ? (
+            <Text style={styles.emptyText}>
+              {closed ? "No messages on this booking." : "No messages yet. Say hello to get started!"}
+            </Text>
+          ) : null
         }
         renderItem={({ item }) => {
           const mine = item.from === user?._id;
@@ -115,23 +169,44 @@ export default function ChatScreen({ route }: Props) {
         </View>
       )}
 
-      <View style={[styles.inputRow, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
-        <TextInput
-          style={styles.input}
-          placeholder="Message likhein..."
-          placeholderTextColor={colors.ink300}
-          value={text}
-          onChangeText={setText}
-        />
-        <TouchableOpacity style={styles.sendButton} onPress={send} disabled={!text.trim()}>
-          <SendIcon size={17} color={colors.white} />
-        </TouchableOpacity>
-      </View>
+      {closed ? (
+        <View style={[styles.closedBar, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
+          <LockIcon size={15} color={colors.ink500} />
+          <Text style={styles.closedText}>{contact?.reason}</Text>
+        </View>
+      ) : (
+        <View style={[styles.inputRow, { paddingBottom: keyboardOpen ? spacing.md : Math.max(insets.bottom, spacing.lg) }]}>
+          <TextInput
+            style={styles.input}
+            placeholder="Write a message…"
+            placeholderTextColor={colors.ink300}
+            value={text}
+            onChangeText={setText}
+            multiline
+          />
+          <TouchableOpacity style={[styles.sendButton, !text.trim() && styles.sendDisabled]} onPress={send} disabled={!text.trim()}>
+            <SendIcon size={17} color={colors.white} />
+          </TouchableOpacity>
+        </View>
+      )}
+      {contactActions.sheet}
     </KeyboardLift>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  closedBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.lg,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  closedText: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5, lineHeight: 18, color: colors.ink500 },
+  sendDisabled: { opacity: 0.5 },
   notice: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm,

@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import { formatTime, liveTripAvailable, liveTripOpen, openDirections, pickupTime } from "../utils/geo";
 import UserActionsSheet from "../components/UserActionsSheet";
+import { CallButton, useContactActions } from "../components/ContactActions";
 import UnreadBadge from "../components/UnreadBadge";
 import { useUnread } from "../context/UnreadContext";
 import CancelSheet, { CancelPayload } from "../components/CancelSheet";
@@ -25,7 +26,8 @@ const STATUS_META: Record<BookingStatus, { label: string; bg: string; fg: string
   completed: { label: "Completed", bg: colors.ink100, fg: colors.ink700, icon: (c) => <FlagIcon size={10} color={c} /> },
 };
 
-const CHATTABLE: BookingStatus[] = ["pending", "confirmed", "completed"];
+// Chat opens once the booking is confirmed; afterwards it stays readable.
+const CHATTABLE: BookingStatus[] = ["confirmed", "completed"];
 const CANCELLABLE: BookingStatus[] = ["pending", "confirmed"];
 
 function when(date?: string) {
@@ -43,6 +45,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const unread = useUnread();
+  const contact = useContactActions();
 
   const load = useCallback(() => {
     api.get("/bookings/mine").then(({ data }) => setBookings(data));
@@ -177,6 +180,12 @@ export default function MyBookingsScreen({ navigation }: Props) {
                   <View />
                 )}
                 <View style={styles.footerActions}>
+                  {item.status === "confirmed" && (
+                    <CallButton
+                      onPress={() => contact.call(item._id, driver?.name)}
+                      loading={contact.loadingId === item._id}
+                    />
+                  )}
                   {CHATTABLE.includes(item.status) && (
                     <TouchableOpacity
                       style={styles.iconBtn}
@@ -217,6 +226,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
         onConfirm={confirmCancel}
       />
 
+      {contact.sheet}
       <UserActionsSheet
         visible={!!actionsFor}
         onClose={() => setActionsFor(null)}

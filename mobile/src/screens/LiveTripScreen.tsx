@@ -9,7 +9,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Socket } from "socket.io-client";
 import { api } from "../api/client";
 import { connectSocket } from "../api/socket";
-import { CarIcon, ChatIcon, ClockIcon, PinIcon } from "../components/icons";
+import { CarIcon, ChatIcon, ClockIcon, PhoneIcon, PinIcon } from "../components/icons";
+import { CallButton, useContactActions } from "../components/ContactActions";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { GeoPlace, PickupPoint, Ride, Vehicle } from "../types";
@@ -135,6 +136,7 @@ function pointOf(points: PickupPoint[], rider: Rider | null): PickupPoint | unde
 export default function LiveTripScreen({ route, navigation }: Props) {
   const { rideId } = route.params;
   const insets = useSafeAreaInsets();
+  const contact = useContactActions();
   const mapRef = useRef<MapView>(null);
   const socketRef = useRef<Socket | null>(null);
   const fittedRef = useRef(false);
@@ -548,6 +550,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
             driverStatus={driverStatus}
             approach={approach && now - approach.at < 15 * 60_000 ? approach : null}
             onChat={() => data.me && navigation.navigate("Chat", { bookingId: data.me.bookingId, otherUserName: data.driver.name })}
+            onCall={() => data.me && contact.call(data.me.bookingId, data.driver.name)}
           />
         ) : (
           <DriverPanel
@@ -558,6 +561,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
             statuses={statuses}
             onFocus={(p) => mapRef.current?.animateToRegion({ ...toLL(p), latitudeDelta: 0.01, longitudeDelta: 0.01 }, 400)}
             onChat={(r) => navigation.navigate("Chat", { bookingId: r.bookingId, otherUserName: r.name })}
+            onCall={(r) => contact.call(r.bookingId, r.name)}
           />
         )}
 
@@ -622,6 +626,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
           </>
         )}
       </ScrollView>
+      {contact.sheet}
     </View>
   );
 }
@@ -702,6 +707,7 @@ function PassengerPanel({
   driverStatus,
   approach,
   onChat,
+  onCall,
 }: {
   data: LiveData;
   now: number;
@@ -710,6 +716,7 @@ function PassengerPanel({
   driverStatus?: TripStatus;
   approach: { distanceM: number } | null;
   onChat: () => void;
+  onCall: () => void;
 }) {
   const waitMin = data.ride.waitMin ?? 3;
   const myIndex = myPoint ? ridePickupPoints(data.ride).indexOf(myPoint) : -1;
@@ -785,10 +792,17 @@ function PassengerPanel({
         </View>
       )}
 
-      <TouchableOpacity style={styles.chatLink} onPress={onChat}>
-        <ChatIcon size={15} color={colors.blue} />
-        <Text style={styles.chatLinkText}>Kuch aur kehna hai? Message karo</Text>
-      </TouchableOpacity>
+      <View style={styles.contactRow}>
+        <TouchableOpacity style={styles.chatLink} onPress={onChat}>
+          <ChatIcon size={15} color={colors.blue} />
+          <Text style={styles.chatLinkText}>Message driver</Text>
+        </TouchableOpacity>
+        <View style={styles.contactDivider} />
+        <TouchableOpacity style={styles.chatLink} onPress={onCall}>
+          <PhoneIcon size={15} color={colors.accentDark} />
+          <Text style={[styles.chatLinkText, { color: colors.accentDark }]}>Call driver</Text>
+        </TouchableOpacity>
+      </View>
     </>
   );
 }
@@ -801,6 +815,7 @@ function DriverPanel({
   statuses,
   onFocus,
   onChat,
+  onCall,
 }: {
   data: LiveData;
   now: number;
@@ -809,6 +824,7 @@ function DriverPanel({
   statuses: Record<string, TripStatus>;
   onFocus: (p: Pos) => void;
   onChat: (r: Rider) => void;
+  onCall: (r: Rider) => void;
 }) {
   if (data.passengers.length === 0) {
     return (
@@ -848,6 +864,7 @@ function DriverPanel({
                   : "Location share nahi ki"}
               </Text>
             </TouchableOpacity>
+            <CallButton onPress={() => onCall(r)} />
             <TouchableOpacity style={styles.iconBtn} onPress={() => onChat(r)} hitSlop={6}>
               <ChatIcon size={16} color={colors.blue} />
             </TouchableOpacity>
@@ -958,6 +975,8 @@ const styles = StyleSheet.create({
   },
   smallBtn: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10, backgroundColor: colors.blueTint },
   smallBtnText: { fontFamily: fonts.bold, fontSize: 12, color: colors.blue },
+  contactRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.lg, marginBottom: spacing.sm },
+  contactDivider: { width: 1, height: 16, backgroundColor: colors.border },
   chatLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: spacing.sm, marginBottom: spacing.sm },
   chatLinkText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.blue },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginBottom: spacing.md },

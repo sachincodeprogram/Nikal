@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.sachincodeprogram.nikal",
-      "versionCode": 10,
+      "versionCode": 11,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -46,7 +46,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Nikal shares your location with your driver or passengers only while the live trip screen is open, so you can find each other without calling.",
+          "locationWhenInUsePermission": "Nikal uses your location to fill in your starting point when you tap \"Use current location\", and shares it with your driver or passengers only while the live trip screen is open.",
           "isAndroidBackgroundLocationEnabled": false,
           "isIosBackgroundLocationEnabled": false
         }

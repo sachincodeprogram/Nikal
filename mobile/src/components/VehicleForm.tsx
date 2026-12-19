@@ -88,7 +88,7 @@ export default function VehicleForm({ onSaved, onCancel }: Props) {
   async function save() {
     const seatCount = Number(seats);
     if (!make.trim() || !model.trim() || !plateNo.trim()) {
-      return Alert.alert("Vehicle details needed", "Please fill in the make, model and number plate.");
+      return Alert.alert("Gaadi ki details bharo", "Company, model aur number plate bharna zaroori hai.");
     }
     if (!Number.isInteger(seatCount) || seatCount < 1) {
       return Alert.alert("Seats", "Enter how many passengers you can take (not counting yourself).");

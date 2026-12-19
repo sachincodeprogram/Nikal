@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   ScrollView,
@@ -13,7 +14,8 @@ import MapView, { Marker, Polyline, PROVIDER_GOOGLE, Region } from "react-native
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { KeyboardLift } from "./KeyboardAware";
-import { formatDistance, LatLng, pickupOffRouteBy, suggestedPickupOffsetMin } from "../utils/geo";
+import { distanceMeters, formatDistance, LatLng, pickupOffRouteBy, suggestedPickupOffsetMin } from "../utils/geo";
+import { placeNameAt } from "../utils/place";
 import { ClockIcon, PinIcon, XIcon } from "./icons";
 import LocationAutocomplete from "./LocationAutocomplete";
 
@@ -74,9 +76,16 @@ export default function PickupPointPicker({
   const mapRef = useRef<MapView>(null);
   const [center, setCenter] = useState<LatLng>(start);
   const [name, setName] = useState("");
-  // True while the name came from a search pick, so a new pick can replace it.
-  const nameFromSearch = useRef(false);
-  const [note, setNote] = useState("");
+  const [address, setAddress] = useState<string | undefined>();
+  // Where the name came from: "auto" follows the pin, "search" is a picked
+  // place, "manual" was typed and is never replaced.
+  const nameSource = useRef<"auto" | "search" | "manual">("auto");
+  // The point the current name belongs to: no lookup until the pin moves away.
+  const namedAt = useRef<LatLng | null>(null);
+  const lookupId = useRef(0);
+  const [naming, setNaming] = useState(false);
+  const [nameFailed, setNameFailed] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   const [offsetMin, setOffsetMin] = useState(0);
   // New points start with a time worked out from the route; once the driver
   // changes it by hand, it stays as set.
@@ -88,14 +97,42 @@ export default function PickupPointPicker({
     const c = initial ? { latitude: initial.lat, longitude: initial.lng } : start;
     setCenter(c);
     setName(initial?.name ?? "");
-    nameFromSearch.current = false;
-    setNote(initial?.note ?? "");
+    setAddress(undefined);
+    nameSource.current = "auto";
+    namedAt.current = initial ? c : null;
+    setNameFailed(false);
+    setEditingName(false);
     setOffsetMin(initial?.offsetMin ?? defaultOffsetMin);
     // New stops get Google's driving time once the route through them loads.
     setAutoTime(initial ? !!initial.timeAuto : true);
     setError("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
+
+  // Name the spot under the pin once the map stops moving.
+  useEffect(() => {
+    if (!visible || nameSource.current === "manual") return;
+    if (namedAt.current && distanceMeters(namedAt.current, center) < SAME_SPOT_M) return;
+    const id = ++lookupId.current;
+    setNaming(true);
+    setNameFailed(false);
+    const timer = setTimeout(async () => {
+      const place = await placeNameAt(center.latitude, center.longitude);
+      if (id !== lookupId.current) return;
+      setNaming(false);
+      if (nameSource.current === "manual") return;
+      if (place) {
+        setName(place.name);
+        setAddress(place.address);
+        nameSource.current = "auto";
+        namedAt.current = center;
+        setError("");
+      } else {
+        setNameFailed(true);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [visible, center]);
 
   const offBy = pickupOffRouteBy(center, routeForCheck);
 
@@ -109,17 +146,19 @@ export default function PickupPointPicker({
   }
 
   const tooFar = offBy !== null && offBy > MAX_DETOUR_M;
+  const waitingForName = naming && nameSource.current !== "manual";
 
   function save() {
-    if (tooFar) return;
+    if (tooFar || waitingForName) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError("Jagah ka naam likho, jaise \"Rajiv Chowk Metro Gate 2\"");
+      setEditingName(true);
+      setError("Is jagah ka naam nahi mil paya. Naam likh do, jaise \"Rajiv Chowk Metro Gate 2\"");
       return;
     }
     onSave({
       name: trimmed,
-      note: note.trim() || undefined,
+      note: initial?.note,
       lat: center.latitude,
       lng: center.longitude,
       offsetMin,
@@ -128,28 +167,34 @@ export default function PickupPointPicker({
   }
 
   const initialRegion: Region = { ...(initial ? { latitude: initial.lat, longitude: initial.lng } : start), ...ZOOMED };
+  const showNameInput = editingName || (nameFailed && !name);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardLift style={styles.screen}>
         <View style={[styles.header, { paddingTop: insets.top + spacing.md }]}>
           <View style={styles.headerRow}>
-            <Text style={styles.title}>{initial ? "Stop badlo" : "Stop lagao (pickup & drop)"}</Text>
+            <Text style={styles.title}>{initial ? "Stop badlo" : "Stop lagao"}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={10} style={styles.closeBtn}>
               <XIcon size={14} color={colors.ink700} />
             </TouchableOpacity>
           </View>
           <View style={styles.searchBox}>
             <LocationAutocomplete
-              placeholder="Jagah search karo ya map sarkao"
+              placeholder="Jagah search karo (ya map sarkao)"
               onSelect={(place) => {
                 const c = { latitude: place.lat, longitude: place.lng };
+                lookupId.current++;
+                setNaming(false);
+                setNameFailed(false);
+                setName(place.name);
+                setAddress(undefined);
+                nameSource.current = "search";
+                namedAt.current = c;
+                setEditingName(false);
+                setError("");
                 setCenter(c);
                 mapRef.current?.animateToRegion({ ...c, ...ZOOMED }, 400);
-                if (!name.trim() || nameFromSearch.current) {
-                  setName(place.name);
-                  nameFromSearch.current = true;
-                }
               }}
             />
           </View>
@@ -180,7 +225,7 @@ export default function PickupPointPicker({
             <View style={styles.centerPinShadow} />
           </View>
           <View pointerEvents="none" style={styles.hintChip}>
-            <Text style={styles.hintText}>Map sarka kar pin ko sahi jagah par lao</Text>
+            <Text style={styles.hintText}>Map sarka kar pin ko stop ki jagah par rakho</Text>
           </View>
         </View>
 
@@ -189,48 +234,75 @@ export default function PickupPointPicker({
           contentContainerStyle={{ padding: spacing.xl, paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.md }}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.label}>Jagah ka naam / landmark</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={(t) => {
-              setName(t);
-              nameFromSearch.current = false;
-              setError("");
-            }}
-            placeholder="Jaise: Rajiv Chowk Metro Gate 2"
-            placeholderTextColor={colors.ink300}
-            maxLength={80}
-          />
-          <Text style={[styles.label, { marginTop: spacing.md }]}>Pehchaan (optional)</Text>
-          <TextInput
-            style={styles.input}
-            value={note}
-            onChangeText={setNote}
-            placeholder="Jaise: HP petrol pump ke saamne"
-            placeholderTextColor={colors.ink300}
-            maxLength={120}
-          />
-
-          <View style={styles.timeRow}>
-            <ClockIcon size={16} color={colors.ink500} />
+          {/* Where: named automatically from the pin. */}
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}>
+              <PinIcon size={17} color={colors.accentDark} />
+            </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.timeLabel}>Yahan pahunchne ka time</Text>
-              <Text style={styles.timeValue}>
+              <Text style={styles.infoLabel}>Stop ki jagah</Text>
+              {showNameInput ? (
+                <TextInput
+                  style={styles.input}
+                  value={name}
+                  autoFocus={editingName}
+                  onChangeText={(t) => {
+                    setName(t);
+                    nameSource.current = "manual";
+                    setError("");
+                  }}
+                  placeholder="Jaise: Rajiv Chowk Metro Gate 2"
+                  placeholderTextColor={colors.ink300}
+                  maxLength={80}
+                />
+              ) : waitingForName ? (
+                <View style={styles.namingRow}>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                  <Text style={styles.infoSub}>Jagah pehchaan rahe hain…</Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.infoValue} numberOfLines={2}>
+                    {name || "Pin ko sahi jagah par rakho"}
+                  </Text>
+                  {!!address && (
+                    <Text style={styles.infoSub} numberOfLines={1}>
+                      {address}
+                    </Text>
+                  )}
+                </>
+              )}
+            </View>
+            {!showNameInput && !waitingForName && !!name && (
+              <TouchableOpacity hitSlop={8} onPress={() => setEditingName(true)} style={styles.editBtn}>
+                <Text style={styles.editText}>Naam badlo</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* When: from the route's driving time, adjustable. */}
+          <View style={[styles.infoRow, styles.infoRowBorder]}>
+            <View style={styles.infoIcon}>
+              <ClockIcon size={17} color={colors.accentDark} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.infoLabel}>Yahan pahunchne ka time</Text>
+              <Text style={styles.infoValue}>
+                {autoTime ? "Lagbhag " : ""}
                 {clockLabel(departureHour, departureMinute, offsetMin)}
-                <Text style={styles.timeOffset}>
-                  {"  "}
-                  {autoTime ? "· Google route ke hisaab se (auto)" : offsetMin === 0 ? "· departure par" : `· departure ke ${offsetMin} min baad`}
-                </Text>
+              </Text>
+              <Text style={styles.infoSub}>
+                {autoTime
+                  ? "Route ke hisaab se apne aap"
+                  : offsetMin === 0
+                  ? "Departure ke time"
+                  : `Departure ke ${offsetMin} min baad`}
               </Text>
             </View>
-            <TouchableOpacity style={styles.stepBtn} onPress={() => stepTime(-OFFSET_STEP)}>
+            <TouchableOpacity style={styles.stepBtn} onPress={() => stepTime(-OFFSET_STEP)} hitSlop={4}>
               <Text style={styles.stepText}>−</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.stepBtn, styles.stepBtnAccent]}
-              onPress={() => stepTime(OFFSET_STEP)}
-            >
+            <TouchableOpacity style={[styles.stepBtn, styles.stepBtnAccent]} onPress={() => stepTime(OFFSET_STEP)} hitSlop={4}>
               <Text style={[styles.stepText, { color: colors.accentDark }]}>+</Text>
             </TouchableOpacity>
           </View>
@@ -247,14 +319,21 @@ export default function PickupPointPicker({
           ) : null}
           {!!error && <Text style={styles.error}>{error}</Text>}
 
-          <TouchableOpacity style={[styles.saveBtn, tooFar && styles.saveBtnDisabled]} onPress={save} disabled={tooFar}>
-            <Text style={styles.saveText}>Stop save karo</Text>
+          <TouchableOpacity
+            style={[styles.saveBtn, (tooFar || waitingForName) && styles.saveBtnDisabled]}
+            onPress={save}
+            disabled={tooFar || waitingForName}
+          >
+            <Text style={styles.saveText}>{initial ? "Stop update karo" : "Yahan stop lagao"}</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardLift>
     </Modal>
   );
 }
+
+// Pin moves smaller than this keep the stop's current name.
+const SAME_SPOT_M = 30;
 
 const PIN = 38;
 
@@ -342,6 +421,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
   },
+  infoRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },
+  infoRowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
+  infoIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.accentTint, alignItems: "center", justifyContent: "center" },
+  infoLabel: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginBottom: 2 },
+  infoValue: { fontFamily: fonts.extrabold, fontSize: 15.5, color: colors.ink900 },
+  infoSub: { fontFamily: fonts.semibold, fontSize: 12, color: colors.ink500, marginTop: 1 },
+  namingRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: 2 },
+  editBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: radii.pill, backgroundColor: colors.ink100 },
+  editText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.ink700 },
   timeRow: {
     flexDirection: "row",
     alignItems: "center",

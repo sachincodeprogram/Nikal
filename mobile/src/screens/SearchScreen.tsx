@@ -30,7 +30,8 @@ export default function SearchScreen({ navigation }: Props) {
     if (!(await kycGate.ensure("passenger"))) return;
     setLoading(true);
     try {
-      const query = { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date, tzOffset: new Date().getTimezoneOffset() };
+      // nearby: also rides that pass close to both places ("Aas-paas ki rides").
+      const query = { fromLat: from.lat, fromLng: from.lng, toLat: to.lat, toLng: to.lng, date, tzOffset: new Date().getTimezoneOffset(), nearby: 1 };
       const { data } = await api.get("/rides/search", { params: query });
       navigation.navigate("RideResults", { rides: data, dropTo: { name: to.name, lat: to.lat, lng: to.lng }, query });
     } catch (err: any) {
@@ -52,7 +53,7 @@ export default function SearchScreen({ navigation }: Props) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.fieldLabel}>From</Text>
-            <LocationAutocomplete placeholder="Address search karo" onSelect={setFrom} />
+            <LocationAutocomplete placeholder="Address search karo" onSelect={setFrom} currentLocation />
           </View>
         </View>
 

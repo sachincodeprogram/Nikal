@@ -18,11 +18,11 @@ import { KeyboardScroll } from "../components/KeyboardAware";
 type Props = NativeStackScreenProps<RootStackParamList, "RateTrip">;
 
 const SCORE_LABELS: Record<number, string> = {
-  1: "Very poor",
-  2: "Poor",
-  3: "Average",
-  4: "Good",
-  5: "Excellent",
+  1: "Bahut kharab",
+  2: "Kharab",
+  3: "Theek-thaak",
+  4: "Achha",
+  5: "Bahut badhiya",
 };
 
 export default function RateTripScreen({ route, navigation }: Props) {
@@ -35,16 +35,16 @@ export default function RateTripScreen({ route, navigation }: Props) {
     setSubmitting(true);
     try {
       await api.post("/ratings", { bookingId, stars: score, comment: comment.trim() || undefined });
-      Alert.alert("Thank you", "Your feedback has been submitted successfully.", [
+      Alert.alert("Shukriya!", "Aapki rating chali gayi.", [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (err: any) {
       if (err?.response?.status === 409) {
-        Alert.alert("Feedback already submitted", "You have already rated this trip.", [
+        Alert.alert("Rating pehle hi de di hai", "Is trip ki rating aap pehle de chuke ho.", [
           { text: "OK", onPress: () => navigation.goBack() },
         ]);
       } else {
-        Alert.alert("Could not submit feedback", err?.response?.data?.message ?? err.message);
+        Alert.alert("Rating nahi ja payi", err?.response?.data?.message ?? err.message);
       }
     } finally {
       setSubmitting(false);
@@ -54,10 +54,10 @@ export default function RateTripScreen({ route, navigation }: Props) {
   return (
     <KeyboardScroll style={styles.scroll} contentContainerStyle={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.title}>How was your trip?</Text>
+        <Text style={styles.title}>Trip kaisi rahi?</Text>
         <Text style={styles.subtitle}>
-          {rateeName ? `Rate your experience with ${rateeName}.` : "Rate your experience."} Your feedback helps keep
-          our community safe and reliable.
+          {rateeName ? `${rateeName} ke saath aapka experience kaisa raha?` : "Aapka experience kaisa raha?"} Aapki rating se
+          Nikal sabke liye safe aur bharosemand banta hai.
         </Text>
 
         <View style={styles.stars}>
@@ -71,7 +71,7 @@ export default function RateTripScreen({ route, navigation }: Props) {
 
         <TextInput
           style={styles.input}
-          placeholder="Share your experience (optional)"
+          placeholder="Kuch batana chahte ho? (optional)"
           placeholderTextColor={colors.ink300}
           value={comment}
           onChangeText={setComment}
@@ -79,7 +79,7 @@ export default function RateTripScreen({ route, navigation }: Props) {
         />
 
         <TouchableOpacity style={styles.button} onPress={submit} disabled={submitting}>
-          {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Submit Feedback</Text>}
+          {submitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Rating bhejo</Text>}
         </TouchableOpacity>
       </View>
     </KeyboardScroll>

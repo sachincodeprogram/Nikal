@@ -50,6 +50,12 @@ export function routeKm(ride) {
 // plaza outside Shamli, though the highway passes a few km from the centre.
 export const CITY_RADIUS_KM = 15;
 
+// "Aas-paas ki rides": when a ride does not serve the searched places, it is
+// still worth showing if it starts and ends within this distance of them
+// (Noida → Khurja finds Surajpur → Bulandshahr). Shown apart, with how far
+// the passenger must get to the pickup and from the drop.
+export const NEARBY_RADIUS_KM = 40;
+
 // The ride's stops a passenger can use: the driver's pins, plus the
 // destination (for getting off).
 function stopsOf(ride, { withEnd }) {
@@ -123,5 +129,5 @@ export function matchRide(ride, pickup, drop, { pickupRadiusKm = 10, corridorKm 
     Math.max(getPricing().minFare, Math.round(ride.pricePerSeat * fareRatio))
   );
 
-  return { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare, pickupStop, dropStop };
+  return { pickupDistanceKm, dropDistanceKm, segmentKm, totalKm, passengerFare, pickupStop, dropStop, boardAt, getOffAt };
 }

@@ -67,7 +67,7 @@ export const getStats = asyncHandler(async (req, res) => {
   ] = await Promise.all([
     User.countDocuments(),
     User.countDocuments({ isVerified: true }),
-    User.countDocuments({ "kyc.status": "pending" }),
+    User.countDocuments({ "kyc.status": "pending", banned: { $ne: true } }), // banned users need no review
     User.countDocuments({ "drivingLicence.status": "pending" }),
     Vehicle.countDocuments({ docsStatus: "pending" }),
     Ride.countDocuments({ status: { $in: ["active", "full", "started"] } }),

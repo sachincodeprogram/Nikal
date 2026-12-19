@@ -4,6 +4,7 @@ import {
   FlatList,
   Keyboard,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,6 +25,14 @@ import { KeyboardLift } from "../components/KeyboardAware";
 import { Message } from "../types";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Chat">;
+
+const QUICK_REPLIES = [
+  "Main pickup point par hoon",
+  "5 min me pahunch raha hoon",
+  "Thoda late ho raha hoon",
+  "Aap kahan ho?",
+  "Theek hai, dhanyavaad",
+];
 
 export default function ChatScreen({ route, navigation }: Props) {
   const { bookingId, otherUserName } = route.params;
@@ -123,11 +132,11 @@ export default function ChatScreen({ route, navigation }: Props) {
     if (messages.length) listRef.current?.scrollToEnd({ animated: true });
   }, [messages.length]);
 
-  function send() {
-    const trimmed = text.trim();
+  function send(quick?: string) {
+    const trimmed = (quick ?? text).trim();
     if (!trimmed || !socketRef.current || closed) return;
     socketRef.current.emit("message:send", { bookingId, text: trimmed });
-    setText("");
+    if (!quick) setText("");
   }
 
   return (
@@ -147,7 +156,9 @@ export default function ChatScreen({ route, navigation }: Props) {
         ListEmptyComponent={
           !loading ? (
             <Text style={styles.emptyText}>
-              {closed ? "No messages on this booking." : "No messages yet. Say hello to get started!"}
+              {closed
+                ? "Is booking par koi message nahi hua."
+                : `${otherUserName ?? "Unhe"} ko message karo. Neeche ke jhatpat jawab se ek tap me bhej sakte ho.`}
             </Text>
           ) : null
         }
@@ -157,6 +168,9 @@ export default function ChatScreen({ route, navigation }: Props) {
             <View style={[styles.bubbleRow, mine && styles.bubbleRowMine]}>
               <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
                 <Text style={[styles.bubbleText, mine && styles.bubbleTextMine]}>{item.text}</Text>
+                <Text style={[styles.bubbleTime, mine && styles.bubbleTimeMine]}>
+                  {new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                </Text>
               </View>
             </View>
           );
@@ -175,19 +189,35 @@ export default function ChatScreen({ route, navigation }: Props) {
           <Text style={styles.closedText}>{contact?.reason}</Text>
         </View>
       ) : (
-        <View style={[styles.inputRow, { paddingBottom: keyboardOpen ? spacing.md : Math.max(insets.bottom, spacing.lg) }]}>
+        <>
+        {/* One-tap messages for the moments that matter on a trip. */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.quickBar}
+          contentContainerStyle={styles.quickRow}
+        >
+          {QUICK_REPLIES.map((q) => (
+            <TouchableOpacity key={q} style={styles.quickChip} onPress={() => send(q)} activeOpacity={0.75}>
+              <Text style={styles.quickText}>{q}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        <View style={[styles.inputRow, { borderTopWidth: 0 }, { paddingBottom: keyboardOpen ? spacing.md : Math.max(insets.bottom, spacing.lg) }]}>
           <TextInput
             style={styles.input}
-            placeholder="Write a message…"
+            placeholder="Message likho…"
             placeholderTextColor={colors.ink300}
             value={text}
             onChangeText={setText}
             multiline
           />
-          <TouchableOpacity style={[styles.sendButton, !text.trim() && styles.sendDisabled]} onPress={send} disabled={!text.trim()}>
+          <TouchableOpacity style={[styles.sendButton, !text.trim() && styles.sendDisabled]} onPress={() => send()} disabled={!text.trim()}>
             <SendIcon size={17} color={colors.white} />
           </TouchableOpacity>
         </View>
+        </>
       )}
       {contactActions.sheet}
     </KeyboardLift>
@@ -233,6 +263,19 @@ const styles = StyleSheet.create({
   bubbleMine: { backgroundColor: colors.accent, borderBottomRightRadius: 4 },
   bubbleText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.ink900 },
   bubbleTextMine: { color: colors.white },
+  bubbleTime: { fontFamily: fonts.semibold, fontSize: 10.5, color: colors.ink400, marginTop: 3, alignSelf: "flex-end" },
+  bubbleTimeMine: { color: "rgba(255,255,255,0.75)" },
+  quickBar: { flexGrow: 0, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  quickRow: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  quickChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentTint,
+    borderWidth: 1,
+    borderColor: colors.accentTint2,
+  },
+  quickText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
   inputRow: {
     flexDirection: "row",
     alignItems: "flex-end",

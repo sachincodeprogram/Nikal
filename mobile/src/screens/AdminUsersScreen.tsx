@@ -7,6 +7,7 @@ import {
   Image,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +20,12 @@ import PaginationBar from "../components/PaginationBar";
 import { colors, fonts, radii, spacing } from "../theme";
 import { KycStatus, Paginated, User } from "../types";
 import { keyboardAwareScroll } from "../components/KeyboardAware";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../navigation/RootNavigator";
+import { agoText, showDone } from "../utils/adminFeedback";
+
+type Props = NativeStackScreenProps<RootStackParamList, "AdminUsers">;
+type Tab = KycStatus | "all" | "banned";
 
 const DOC_LABELS: Record<string, string> = {
   aadhaar: "Aadhaar",
@@ -33,15 +40,17 @@ const VIA_LABELS: Record<string, string> = {
   cashfree_dl: "DL + selfie se auto-verified",
 };
 
-const TABS:{ key: KycStatus | "all"; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "pending", label: "KYC Pending" },
+const TABS: { key: Tab; label: string }[] = [
+  { key: "pending", label: "Verify karna hai" },
+  { key: "all", label: "Sab" },
+  { key: "rejected", label: "Rejected" },
   { key: "verified", label: "Verified" },
+  { key: "banned", label: "Banned" },
 ];
 
-export default function AdminUsersScreen() {
+export default function AdminUsersScreen({ route }: Props) {
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState<KycStatus | "all">("all");
+  const [tab, setTab] = useState<Tab>(route.params?.tab ?? "all");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Paginated<User> | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,7 +60,14 @@ export default function AdminUsersScreen() {
     setLoading(true);
     api
       .get("/admin/users", {
-        params: { q: q || undefined, kycStatus: tab === "all" ? undefined : tab, page, limit: 20 },
+        params: {
+          q: q || undefined,
+          kycStatus: tab === "all" || tab === "banned" ? undefined : tab,
+          // Banned accounts are not waiting for review.
+          banned: tab === "banned" ? "true" : tab === "pending" ? "false" : undefined,
+          page,
+          limit: 20,
+        },
       })
       .then(({ data }) => setData(data))
       .catch((err) => Alert.alert("Users load nahi hue", err?.response?.data?.message ?? err.message))
@@ -62,35 +78,38 @@ export default function AdminUsersScreen() {
 
   // Runs an admin action, reloads on success, and shows the error otherwise
   // (instead of an unhandled promise rejection).
-  async function runAction(request: () => Promise<unknown>) {
+  async function runAction(request: () => Promise<unknown>, done?: string) {
     try {
       await request();
+      if (done) showDone(done);
       load();
     } catch (err: any) {
       Alert.alert("Action fail hua", err?.response?.data?.message ?? err.message);
     }
   }
 
-  function verify(id: string, name: string) {
+  function verify(id: string, name: string, hasDocs: boolean) {
     Alert.alert(
       `${name} ko verify karein?`,
-      "Check kiya: selfie document ki photo se milti hai, naam match karta hai, aur document asli dikhta hai?",
+      hasDocs
+        ? "Check kiya: selfie document ki photo se milti hai, naam match karta hai, aur document asli dikhta hai?"
+        : "Is user ne abhi ID documents nahi bheje hain. Verify tabhi karo jab aapne inki pehchaan khud pakki kar li ho.",
       [
         { text: "Nahi", style: "cancel" },
-        { text: "Haan, verify karo", onPress: () => runAction(() => api.patch(`/admin/users/${id}/verify`)) },
+        { text: "Haan, verify karo", onPress: () => runAction(() => api.patch(`/admin/users/${id}/verify`), `✓ ${name} verify ho gaya`) },
       ]
     );
   }
 
-  function rejectWith(id: string, reason: string) {
-    runAction(() => api.patch(`/admin/users/${id}/reject-kyc`, { reason }));
+  function rejectWith(id: string, reason: string, name?: string) {
+    runAction(() => api.patch(`/admin/users/${id}/reject-kyc`, { reason }), `${name ?? "User"} ki KYC reject hui. Unhe wajah bata di gayi`);
   }
 
   // Android alerts show at most 3 buttons, so reasons come in two steps.
   function reject(id: string, name: string) {
     Alert.alert(`${name} ki KYC reject karein?`, "Reason chuno", [
       { text: "Cancel", style: "cancel" },
-      { text: "Photo saaf nahi", onPress: () => rejectWith(id, "Photo saaf nahi hai") },
+      { text: "Photo saaf nahi", onPress: () => rejectWith(id, "Photo saaf nahi hai", name) },
       {
         text: "Aur reasons…",
         onPress: () =>
@@ -99,12 +118,12 @@ export default function AdminUsersScreen() {
             "Reason chuno",
             "Cancel karne ke liye bahar tap karo",
             [
-              { text: "Selfie match nahi", onPress: () => rejectWith(id, "Selfie document ki photo se match nahi hui") },
-              { text: "Naam match nahi", onPress: () => rejectWith(id, "Document par naam profile ke naam se alag hai") },
+              { text: "Selfie match nahi", onPress: () => rejectWith(id, "Selfie document ki photo se match nahi hui", name) },
+              { text: "Naam match nahi", onPress: () => rejectWith(id, "Document par naam profile ke naam se alag hai", name) },
               {
                 text: "Fake / invalid document",
                 style: "destructive",
-                onPress: () => rejectWith(id, "Document fake ya invalid hai"),
+                onPress: () => rejectWith(id, "Document fake ya invalid hai", name),
               },
             ],
             { cancelable: true }
@@ -113,13 +132,34 @@ export default function AdminUsersScreen() {
     ]);
   }
 
-  async function ban(id: string, name: string) {
-    Alert.alert(`${name} ko ban karein?`, "", [
-      { text: "Nahi" },
+  function unban(id: string, name: string) {
+    Alert.alert(`${name} ko unban karein?`, "Ye phir se app use kar payenge.", [
+      { text: "Nahi", style: "cancel" },
+      { text: "Haan, unban karo", onPress: () => runAction(() => api.patch(`/admin/users/${id}/unban`), `${name} unban ho gaya`) },
+    ]);
+  }
+
+  // The reason is shown to the user, so it is picked, not left blank.
+  // Android alerts fit 3 buttons, so the reasons come in two steps.
+  function ban(id: string, name: string) {
+    const banWith = (reason: string) =>
+      runAction(() => api.patch(`/admin/users/${id}/ban`, { reason }), `${name} ban ho gaya`);
+    Alert.alert(`${name} ko ban karein?`, "Ban hone par ye app use nahi kar payenge. Wajah chuno:", [
+      { text: "Nahi", style: "cancel" },
+      { text: "Fake profile / fraud", style: "destructive", onPress: () => banWith("Fake profile ya fraud") },
       {
-        text: "Haan, ban karo",
-        style: "destructive",
-        onPress: () => runAction(() => api.patch(`/admin/users/${id}/ban`)),
+        text: "Aur wajah…",
+        onPress: () =>
+          Alert.alert(
+            "Ban ki wajah chuno",
+            "Cancel karne ke liye bahar tap karo",
+            [
+              { text: "Galat bartaav", onPress: () => banWith("Doosre users ke saath galat bartaav") },
+              { text: "Baar-baar no-show", onPress: () => banWith("Baar-baar booking karke nahi aaye") },
+              { text: "Policy ka ullanghan", style: "destructive", onPress: () => banWith("Nikal ki policy ka ullanghan") },
+            ],
+            { cancelable: true }
+          ),
       },
     ]);
   }
@@ -140,7 +180,12 @@ export default function AdminUsersScreen() {
         />
       </View>
 
-      <View style={styles.tabRow}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.tabScroll}
+        contentContainerStyle={styles.tabRow}
+      >
         {TABS.map((t) => {
           const active = tab === t.key;
           return (
@@ -156,7 +201,7 @@ export default function AdminUsersScreen() {
             </TouchableOpacity>
           );
         })}
-      </View>
+      </ScrollView>
 
       {loading && !data ? (
         <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xxl }} />
@@ -166,7 +211,11 @@ export default function AdminUsersScreen() {
           data={data?.items ?? []}
           keyExtractor={(u) => u._id}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.emptyText}>Koi user nahi mila</Text>}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>
+              {tab === "pending" && !q ? "Sab ho gaya! Koi verification baaki nahi hai." : "Koi user nahi mila"}
+            </Text>
+          }
           renderItem={({ item }) => {
             const kyc = item.kyc;
             return (
@@ -192,13 +241,28 @@ export default function AdminUsersScreen() {
                       <Text style={[styles.pillText, { color: colors.amberDark }]}>KYC Pending</Text>
                     </View>
                   )}
+                  {!item.isVerified && !item.banned && kyc?.status === "rejected" && (
+                    <View style={[styles.pill, { backgroundColor: colors.dangerTint }]}>
+                      <Text style={[styles.pillText, { color: colors.dangerDark }]}>Rejected</Text>
+                    </View>
+                  )}
+                  {!item.isVerified && !item.banned && (!kyc?.status || kyc.status === "unsubmitted") && (
+                    <View style={[styles.pill, { backgroundColor: colors.ink100 }]}>
+                      <Text style={[styles.pillText, { color: colors.ink500 }]}>Docs nahi bheje</Text>
+                    </View>
+                  )}
                 </View>
 
                 {kyc?.status && kyc.status !== "unsubmitted" && (
                   <View style={styles.kycBlock}>
-                    <Text style={styles.kycDocLine}>
-                      {DOC_LABELS[kyc.docType ?? ""] ?? kyc.docType} · {kyc.docNumber}
-                    </Text>
+                    {(kyc.docType || kyc.docNumber) && (
+                      <Text style={styles.kycDocLine}>
+                        {[DOC_LABELS[kyc.docType ?? ""] ?? kyc.docType, kyc.docNumber].filter(Boolean).join(" · ")}
+                      </Text>
+                    )}
+                    {kyc.status === "pending" && kyc.submittedAt && (
+                      <Text style={styles.kycMetaLine}>KYC bheji: {agoText(kyc.submittedAt)}</Text>
+                    )}
                     {kyc.verifiedVia && (
                       <Text style={styles.kycMetaLine}>{VIA_LABELS[kyc.verifiedVia]}</Text>
                     )}
@@ -227,9 +291,15 @@ export default function AdminUsersScreen() {
                   </View>
                 )}
 
+                {item.banned && (item as User & { banReason?: string }).banReason && (
+                  <Text style={styles.kycRejectedLine}>Ban ki wajah: {(item as User & { banReason?: string }).banReason}</Text>
+                )}
                 <View style={styles.actions}>
                   {!item.isVerified && (
-                    <TouchableOpacity style={styles.actionBtn} onPress={() => verify(item._id, item.name)}>
+                    <TouchableOpacity
+                      style={styles.actionBtn}
+                      onPress={() => verify(item._id, item.name, !!(kyc?.docPhoto || kyc?.selfie))}
+                    >
                       <Text style={styles.actionText}>Verify</Text>
                     </TouchableOpacity>
                   )}
@@ -238,7 +308,11 @@ export default function AdminUsersScreen() {
                       <Text style={[styles.actionText, styles.rejectText]}>Reject</Text>
                     </TouchableOpacity>
                   )}
-                  {!item.banned && (
+                  {item.banned ? (
+                    <TouchableOpacity style={styles.actionBtn} onPress={() => unban(item._id, item.name)}>
+                      <Text style={styles.actionText}>Unban</Text>
+                    </TouchableOpacity>
+                  ) : (
                     <TouchableOpacity style={[styles.actionBtn, styles.banBtn]} onPress={() => ban(item._id, item.name)}>
                       <Text style={[styles.actionText, styles.banText]}>Ban</Text>
                     </TouchableOpacity>
@@ -278,6 +352,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   searchInput: { flex: 1, paddingVertical: 12, fontFamily: fonts.semibold, fontSize: 14, color: colors.ink900 },
+  tabScroll: { flexGrow: 0 },
   tabRow: { flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.xl, marginBottom: spacing.md },
   tab: {
     paddingVertical: 7,

@@ -10,7 +10,8 @@ import {
   View,
 } from "react-native";
 import { api } from "../api/client";
-import { CalendarIcon, ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
+import { CalendarIcon, CarIcon, ChatIcon, CheckIcon, ClockIcon, DotsIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
+import EmptyState from "../components/EmptyState";
 import UserActionsSheet from "../components/UserActionsSheet";
 import { CallButton, useContactActions } from "../components/ContactActions";
 import UnreadBadge from "../components/UnreadBadge";
@@ -32,6 +33,7 @@ import {
   toLatLng,
 } from "../utils/geo";
 import { keyboardAwareScroll } from "../components/KeyboardAware";
+import { canCompleteTrip, confirmCompleteTrip } from "../utils/completeTrip";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DriverRides">;
 
@@ -183,13 +185,24 @@ export default function DriverRidesScreen({ navigation }: Props) {
       </Text>
     ) : null;
   const [rides, setRides] = useState<RideWithBookings[]>([]);
+  const [loadState, setLoadState] = useState<"loading" | "error" | "done">("loading");
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
   const unread = useUnread();
   const contact = useContactActions();
 
   const load = useCallback(() => {
-    api.get("/rides/mine").then(({ data }) => setRides(data));
+    api.get("/rides/mine").then(({ data }: { data: RideWithBookings[] }) => {
+      // Upcoming and running rides first, soonest on top; then finished,
+      // cancelled and expired ones, newest first.
+      const open = (r: RideWithBookings) => OPEN_RIDE.includes(r.status) || r.status === "started";
+      const t = (r: RideWithBookings) => new Date(r.departureAt).getTime();
+      setRides(
+        [...data].sort((a, b) => (open(a) !== open(b) ? (open(a) ? -1 : 1) : open(a) ? t(a) - t(b) : t(b) - t(a)))
+      );
+      setLoadState("done");
+    })
+    .catch(() => setLoadState((s) => (s === "done" ? s : "error")));
   }, []);
 
   useRefreshOnFocus(load);
@@ -239,9 +252,18 @@ export default function DriverRidesScreen({ navigation }: Props) {
 
   if (rides.length === 0) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>Aapne abhi tak koi ride publish nahi ki.</Text>
-      </View>
+      <EmptyState
+        state={loadState === "done" ? "empty" : loadState}
+        icon={<CarIcon size={28} color={colors.accentDark} />}
+        title="Abhi koi ride publish nahi ki"
+        text="Apni khaali seats share karo: route, stops aur time daalo, passengers khud book kar lenge."
+        actionLabel="Ride publish karo"
+        onAction={() => navigation.navigate("PublishRide")}
+        onRetry={() => {
+          setLoadState("loading");
+          load();
+        }}
+      />
     );
   }
 
@@ -313,6 +335,16 @@ export default function DriverRidesScreen({ navigation }: Props) {
                 </TouchableOpacity>
               )}
 
+              {canCompleteTrip(item.departureAt, item.status, confirmed.length) && (
+                <TouchableOpacity
+                  style={styles.doneBtn}
+                  onPress={() => confirmCompleteTrip(item._id, confirmed.reduce((n, b) => n + b.seats, 0), load)}
+                >
+                  <CheckIcon size={15} color={colors.accentDark} />
+                  <Text style={styles.doneText}>Trip poori ho gayi</Text>
+                </TouchableOpacity>
+              )}
+
               {pending.length > 0 && (
                 <>
                   <View style={styles.hr} />
@@ -324,7 +356,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                         <View style={{ flex: 1 }}>
                           <Text style={styles.requestName} numberOfLines={1}>
                             <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
-                            {ratingOf(passenger)} · {b.seats} seat(s)
+                            {ratingOf(passenger)} · {seatsText(b.seats)}
                           </Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>
@@ -357,7 +389,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                         <View style={{ flex: 1 }}>
                           <Text style={styles.requestName} numberOfLines={1}>
                             <Text style={styles.nameLink} onPress={() => openProfile(passenger)}>{passenger?.name ?? "Passenger"}</Text>
-                            {ratingOf(passenger)} · {b.seats} seat(s)
+                            {ratingOf(passenger)} · {seatsText(b.seats)}
                           </Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>{pickupOf(b)}</Text>
                           <Text style={styles.requestAmount} numberOfLines={1}>
@@ -401,7 +433,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
               {completed.length > 0 && (
                 <>
                   <View style={styles.hr} />
-                  <Text style={styles.sectionLabel}>{riders.every((r) => r.rated) ? "Passengers" : "Rate your passengers"}</Text>
+                  <Text style={styles.sectionLabel}>{riders.every((r) => r.rated) ? "Passengers" : "Passengers ko rating do"}</Text>
                   {riders.map(({ booking: b, seats, rated }) => {
                     const passenger = b.passengerId as User | undefined;
                     return (
@@ -413,7 +445,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                         {rated ? (
                           <View style={styles.ratedPill}>
                             <CheckIcon size={11} color={colors.ink500} />
-                            <Text style={styles.ratedText}>Rated</Text>
+                            <Text style={styles.ratedText}>Rating di</Text>
                           </View>
                         ) : (
                           <TouchableOpacity
@@ -421,7 +453,7 @@ export default function DriverRidesScreen({ navigation }: Props) {
                             onPress={() => navigation.navigate("RateTrip", { bookingId: b._id, rateeName: passenger?.name })}
                           >
                             <StarIcon size={12} />
-                            <Text style={styles.rateText}>Rate passenger</Text>
+                            <Text style={styles.rateText}>Rating do</Text>
                           </TouchableOpacity>
                         )}
                       </View>
@@ -627,6 +659,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ink900,
   },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#3DDC97" },
+  doneBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.accentTint,
+    borderWidth: 1,
+    borderColor: colors.accent,
+  },
+  doneText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.accentDark },
   liveText: { fontFamily: fonts.bold, fontSize: 13, color: colors.white },
   cancelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   cancelText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },

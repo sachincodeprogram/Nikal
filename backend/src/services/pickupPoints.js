@@ -1,7 +1,7 @@
 import { MAX_PICKUP_OFFSET_MIN, MAX_PICKUP_POINTS } from "../models/Ride.js";
 import { haversineMeters } from "../utils/geo.js";
 import { length, nearestPointOnLine, pointToLineDistance, point as turfPoint } from "@turf/turf";
-import { buildRouteLine, CITY_RADIUS_KM, matchRide, routeKm } from "./rideMatching.js";
+import { buildRouteLine, CITY_RADIUS_KM, matchRide, NEARBY_RADIUS_KM, routeKm } from "./rideMatching.js";
 
 function isCoord(n, limit) {
   return typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= limit;
@@ -76,7 +76,7 @@ export function withPickupFares(ride) {
 // before pickup points existed board at their start.
 // drop may be a city rather than a spot on the route: the fare is then to
 // the driver's stop in that city.
-export function nearestPickupPoint(ride, from, drop) {
+export function nearestPickupPoint(ride, from, drop, { snapKm = CITY_RADIUS_KM } = {}) {
   const points = ride.pickupPoints?.length
     ? ride.pickupPoints
     : [{ _id: null, name: ride.from.name, loc: ride.from.loc, offsetMin: 0 }];
@@ -86,7 +86,7 @@ export function nearestPickupPoint(ride, from, drop) {
     const distanceM = Math.round(haversineMeters(from, at));
     if (!best || distanceM < best.distanceM) best = { p, at, distanceM };
   }
-  const m = matchRide(ride, best.at, drop, { snapKm: CITY_RADIUS_KM });
+  const m = matchRide(ride, best.at, drop, { snapKm });
   // rideKm: how far they ride from this stop, in road km (the route line is
   // a sampled copy of the road, a little shorter than Google's distance).
   const rideKm = m && m.totalKm > 0 ? Math.round((m.segmentKm * routeKm(ride)) / m.totalKm) : null;
@@ -218,3 +218,35 @@ export function chooseDrop(ride, dropPointId, drop) {
   if (drop?.lat == null || drop?.lng == null) return { drop: { name: ride.to.name, ...lngLatOf(ride.to) } };
   return { drop: { name: typeof drop.name === "string" ? drop.name.slice(0, 120) : undefined, lat: drop.lat, lng: drop.lng } };
 }
+
+// A ride that does not serve the searched places but passes near both, in
+// the right direction (Noida → Khurja: Surajpur → Bulandshahr). Worth showing
+// only when the passenger still rides most of the way: the trips to the
+// pickup and from the drop together stay a small part of their journey.
+export function nearbyMatch(ride, pickup, drop, directKm) {
+  const m = matchRide(ride, pickup, drop, { snapKm: NEARBY_RADIUS_KM });
+  if (!m) return null;
+  const pickupKm = haversineMeters(pickup, m.boardAt) / 1000;
+  const dropKm = haversineMeters(drop, m.getOffAt) / 1000;
+  if (pickupKm > NEARBY_RADIUS_KM || dropKm > NEARBY_RADIUS_KM) return null;
+  if (pickupKm + dropKm > Math.max(15, directKm * 0.6)) return null;
+  const nearestPickup = nearestPickupPoint(ride, pickup, drop, { snapKm: NEARBY_RADIUS_KM });
+  const round = (km) => Math.round(km * 10) / 10;
+  return {
+    ...ride,
+    ...m,
+    nearestPickup,
+    passengerFare: nearestPickup?.fare ?? m.passengerFare,
+    nearby: {
+      // Where they meet the car and where it leaves them, and how far each
+      // is from the places they searched (straight-line km).
+      pickupName: nearestPickup?.name ?? m.pickupStop ?? ride.from.name,
+      pickupKm: round((nearestPickup?.distanceM ?? pickupKm * 1000) / 1000),
+      dropName: m.dropStop ?? null,
+      dropKm: round(dropKm),
+      dropLat: m.getOffAt.lat,
+      dropLng: m.getOffAt.lng,
+    },
+  };
+}
+

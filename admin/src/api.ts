@@ -1,7 +1,10 @@
 // Thin fetch wrapper for the Nikal backend. The admin JWT lives in
 // localStorage; any 401 signs the admin out.
 
-export const API_URL = import.meta.env.VITE_API_URL || "https://nikal-lapx.onrender.com";
+// In dev, call our own origin: the Vite proxy forwards to VITE_API_URL.
+export const API_URL = import.meta.env.DEV
+  ? window.location.origin
+  : import.meta.env.VITE_API_URL || "https://nikal-lapx.onrender.com";
 
 const TOKEN_KEY = "nikal_admin_token";
 

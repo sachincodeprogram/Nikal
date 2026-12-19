@@ -6,9 +6,9 @@ import { fetchRoutes } from "../services/directions.js";
 import { maxPriceFor, suggestPricePerSeat } from "../services/pricing.js";
 import { refundPayment } from "../services/payments.js";
 import { isLateCancel, parseCancellation } from "../services/cancellation.js";
-import { buildPickupPoints, nearestPickupPoint, rideStops, withPickupFares } from "../services/pickupPoints.js";
+import { buildPickupPoints, nearbyMatch, nearestPickupPoint, rideStops, withPickupFares } from "../services/pickupPoints.js";
 import { endLiveTrip, isLive, liveAccess, liveWindow, snapshotFor } from "../services/liveTrip.js";
-import { notifyRideCancelled, notifyTripFeedback } from "../services/tripNotifications.js";
+import { notifyRequestExpired, notifyRideCancelled, notifyTripFeedback } from "../services/tripNotifications.js";
 import { CITY_RADIUS_KM, matchRide, sampleWaypoints } from "../services/rideMatching.js";
 import { markRatedByMe } from "./ratingController.js";
 import { kycRequired, missingKycSteps } from "../services/verification.js";
@@ -287,16 +287,25 @@ export const searchRides = asyncHandler(async (req, res) => {
   const myId = req.user?._id?.toString();
   const myBlocked = new Set((req.user?.blocked ?? []).map(String));
 
+  // nearby=1 (newer apps): also rides that only come close, marked
+  // `nearby` and listed after the real matches. Older apps don't send it and
+  // would show them as if they matched.
+  const wantNearby = req.query.nearby === "1" || req.query.nearby === "true";
+  const directKm = haversineMeters(pickup, drop) / 1000;
+
   const results = candidates
     .map((ride) => {
       // Search by city: a place off the road matches the driver's stop in
       // that city (Shamli → the toll plaza stop on the bypass).
       const match = matchRide(ride, pickup, drop, { snapKm: CITY_RADIUS_KM });
-      if (!match) return null;
-      // Where this passenger would board: the driver's pickup point closest
-      // to where they search from, with the fare from there.
-      const nearestPickup = nearestPickupPoint(ride, pickup, drop);
-      return { ...ride, ...match, nearestPickup, passengerFare: nearestPickup?.fare ?? match.passengerFare };
+      if (match) {
+        // Where this passenger would board: the driver's pickup point closest
+        // to where they search from, with the fare from there.
+        const nearestPickup = nearestPickupPoint(ride, pickup, drop);
+        return { ...ride, ...match, nearestPickup, passengerFare: nearestPickup?.fare ?? match.passengerFare };
+      }
+      if (!wantNearby) return null;
+      return nearbyMatch(ride, pickup, drop, directKm);
     })
     .filter(Boolean)
     .filter((ride) => {
@@ -315,7 +324,13 @@ export const searchRides = asyncHandler(async (req, res) => {
       if (ride.driverId) delete ride.driverId.blocked;
       return ride;
     })
-    .sort((a, b) => new Date(a.departureAt) - new Date(b.departureAt));
+    // Real matches first, by time; then nearby ones, closest first.
+    .sort((a, b) => {
+      if (!a.nearby !== !b.nearby) return a.nearby ? 1 : -1;
+      if (a.nearby) return a.nearby.pickupKm + a.nearby.dropKm - (b.nearby.pickupKm + b.nearby.dropKm);
+      return new Date(a.departureAt) - new Date(b.departureAt);
+    })
+    .map(({ boardAt, getOffAt, ...ride }) => ride);
 
   res.json(results);
 });
@@ -419,6 +434,10 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
   if (["completed", "cancelled", "expired"].includes(ride.status)) {
     return res.status(400).json({ message: `Ride pehle se ${ride.status} hai` });
   }
+  // A trip can only be finished once it has actually begun.
+  if (status === "completed" && Date.now() < new Date(ride.departureAt).getTime()) {
+    return res.status(400).json({ message: "Trip departure time ke baad hi poori mark kar sakte ho" });
+  }
 
   // Cancelling (allowed at any time until the ride ends) needs a reason.
   let cancellation;
@@ -453,6 +472,24 @@ export const updateRideStatus = asyncHandler(async (req, res) => {
     const finished = await Booking.find({ rideId: ride._id, status: "confirmed" }).select("_id passengerId").lean();
     await Booking.updateMany({ rideId: ride._id, status: "confirmed" }, { status: "completed" });
     notifyTripFeedback(ride, finished);
+    // Requests the driver never answered are closed with the trip.
+    const pending = await Booking.find({ rideId: ride._id, status: "pending" }).select("_id passengerId").lean();
+    if (pending.length) {
+      await Booking.updateMany(
+        { rideId: ride._id, status: "pending" },
+        {
+          status: "cancelled",
+          cancellation: {
+            by: "system",
+            reasonCode: "request_expired",
+            reasonLabel: "Driver ne time par request accept nahi ki",
+            late: false,
+            at: new Date(),
+          },
+        }
+      );
+      notifyRequestExpired(ride, pending.map((b) => b.passengerId));
+    }
   }
   if (status === "cancelled" || status === "completed") endLiveTrip(ride._id);
 

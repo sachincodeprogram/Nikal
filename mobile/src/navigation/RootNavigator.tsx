@@ -51,7 +51,7 @@ export type RootStackParamList = {
   Chat: { bookingId: string; otherUserName?: string };
   LiveTrip: { rideId: string };
   AdminDashboard: undefined;
-  AdminUsers: undefined;
+  AdminUsers: { tab?: "pending" | "verified" | "rejected" | "banned" | "all" } | undefined;
   AdminDriverDocs: undefined;
   AdminRides: undefined;
   AdminBookings: undefined;
@@ -115,7 +115,7 @@ export default function RootNavigator() {
           <Stack.Screen name="PublishRide" component={PublishRideScreen} options={{ title: "Publish a Ride" }} />
           <Stack.Screen name="MyBookings" component={MyBookingsScreen} options={{ title: "My Bookings" }} />
           <Stack.Screen name="DriverRides" component={DriverRidesScreen} options={{ title: "My Published Rides" }} />
-          <Stack.Screen name="RateTrip" component={RateTripScreen} options={{ title: "Rate Trip" }} />
+          <Stack.Screen name="RateTrip" component={RateTripScreen} options={{ title: "Rating do" }} />
           <Stack.Screen name="LiveTrip" component={LiveTripScreen} options={{ title: "Live Trip" }} />
           <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
           <Stack.Screen name="Kyc" component={KycScreen} options={{ title: "KYC Verification" }} />

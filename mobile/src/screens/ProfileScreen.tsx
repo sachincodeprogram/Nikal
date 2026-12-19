@@ -95,13 +95,15 @@ export default function ProfileScreen() {
               <View style={styles.ratingRow}>
                 <StarIcon size={14} />
                 <Text style={styles.ratingText}>
-                  {user?.avgRating?.toFixed(1) ?? "0.0"} · {user?.ratingCount ?? 0} reviews
+                  {user?.ratingCount
+                    ? `${user.avgRating?.toFixed(1)} · ${user.ratingCount} review${user.ratingCount > 1 ? "s" : ""}`
+                    : "Abhi koi review nahi"}
                 </Text>
               </View>
             </View>
           </View>
 
-          <Text style={styles.sectionLabel}>KYC Verification</Text>
+          <Text style={styles.sectionLabel}>Verification</Text>
           <TouchableOpacity
             style={styles.kycCard}
             onPress={() => navigation.navigate("Kyc", { mode })}
@@ -112,9 +114,9 @@ export default function ProfileScreen() {
                 <ShieldCheckIcon size={22} color={allDone ? colors.white : colors.accent} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.kycTitle}>{allDone ? "You're verified" : "Complete your verification"}</Text>
+                <Text style={styles.kycTitle}>{allDone ? "Aap verified ho" : "Apni verification poori karo"}</Text>
                 <Text style={styles.kycSub}>
-                  {allDone ? "Thank you for helping keep Nikal safe." : "Aapki safety, hamari zimmedari"}
+                  {allDone ? "Nikal ko safe rakhne me madad ke liye shukriya." : "Aapki safety, hamari zimmedari"}
                 </Text>
               </View>
               <ChevronRightIcon size={17} />
@@ -127,10 +129,10 @@ export default function ProfileScreen() {
             ))}
           </TouchableOpacity>
 
-          <Text style={styles.sectionLabel}>My Vehicles</Text>
+          <Text style={styles.sectionLabel}>Meri gaadiyan</Text>
           <Text style={styles.helper}>
-            Each vehicle is verified by our team (RC, insurance and a selfie with the number plate) before you can
-            publish rides with it.
+            Har gaadi hamari team verify karti hai (RC, insurance aur number plate ke saath selfie). Verify hone ke baad hi
+            us gaadi se ride publish kar sakte ho.
           </Text>
         </>
       }
@@ -198,7 +200,7 @@ export default function ProfileScreen() {
         ) : (
           <TouchableOpacity style={styles.addButton} onPress={() => setShowAdd(true)}>
             <PlusCircleIcon size={18} color={colors.ink700} />
-            <Text style={styles.addButtonText}>Add Vehicle</Text>
+            <Text style={styles.addButtonText}>Gaadi jodo</Text>
           </TouchableOpacity>
         )
       }

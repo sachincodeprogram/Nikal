@@ -428,3 +428,16 @@ export function LockIcon({ size = 14, color = "#6C7A78" }: IconProps) {
     </Svg>
   );
 }
+
+export function LocateIcon({ size = 18, color = "#00655C" }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Circle cx={12} cy={12} r={7} fill="none" stroke={color} strokeWidth={2.1} />
+      <Circle cx={12} cy={12} r={2.6} fill={color} />
+      <Line x1={12} y1={1.8} x2={12} y2={5} stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+      <Line x1={12} y1={19} x2={12} y2={22.2} stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+      <Line x1={1.8} y1={12} x2={5} y2={12} stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+      <Line x1={19} y1={12} x2={22.2} y2={12} stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+    </Svg>
+  );
+}

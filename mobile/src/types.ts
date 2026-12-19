@@ -100,6 +100,7 @@ export interface Ride {
   from: GeoPlace;
   to: GeoPlace;
   routePolyline?: string | null;
+  distanceKm?: number; // road length when published
   pickupPoints?: PickupPoint[];
   stops?: RideStops; // only on GET /rides/:id
   waitMin?: number; // how long the driver waits at a pickup point
@@ -119,6 +120,10 @@ export interface Ride {
   // The driver's stop they get off at, when they searched a town the road
   // passes outside of (search by city).
   dropStop?: string | null;
+  // Set on a ride that only comes close (search with nearby=1): where to meet
+  // it and where it leaves the passenger, with straight-line km from the
+  // places they searched.
+  nearby?: { pickupName: string; pickupKm: number; dropName: string | null; dropKm: number; dropLat: number; dropLng: number };
   bookings?: Booking[]; // present only on /rides/mine
 }
 
@@ -135,6 +140,9 @@ export interface RideTemplate {
   approval: ApprovalMode;
   pickupPoints: { name: string; note?: string; lat: number; lng: number; offsetMin: number }[];
   waitMin?: number;
+  // The road length of the ride being repeated: picks the same road again
+  // among Google's alternatives.
+  distanceKm?: number;
 }
 
 export function rideTemplate(ride: Ride): RideTemplate {
@@ -158,6 +166,7 @@ export function rideTemplate(ride: Ride): RideTemplate {
       offsetMin: p.offsetMin,
     })),
     waitMin: ride.waitMin,
+    distanceKm: ride.distanceKm,
   };
 }
 

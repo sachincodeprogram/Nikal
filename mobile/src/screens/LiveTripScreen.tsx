@@ -11,6 +11,9 @@ import { api } from "../api/client";
 import { connectSocket } from "../api/socket";
 import { CarIcon, ChatIcon, ClockIcon, PhoneIcon, PinIcon } from "../components/icons";
 import { CallButton, useContactActions } from "../components/ContactActions";
+import { Avatar, PERSON_COLORS, PersonPin, PersonRow } from "../components/LivePeople";
+import { useAuth } from "../context/AuthContext";
+import { canCompleteTrip, confirmCompleteTrip } from "../utils/completeTrip";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { colors, fonts, radii, shadow, spacing } from "../theme";
 import { GeoPlace, PickupPoint, Ride, Vehicle } from "../types";
@@ -35,6 +38,7 @@ type Rider = {
   bookingId: string;
   userId: string;
   name?: string;
+  photo?: string | null;
   seats: number;
   pickupPointId?: string;
   pickup?: GeoPlace;
@@ -57,7 +61,7 @@ type Snapshot = {
 type LiveData = {
   role: Role;
   ride: Ride;
-  driver: { _id: string; name?: string; avgRating?: number };
+  driver: { _id: string; name?: string; photo?: string | null; avgRating?: number };
   vehicle: Vehicle | null;
   passengers: Rider[];
   me: Rider | null;
@@ -121,7 +125,8 @@ function Countdown({ until, style }: { until: number; style?: object }) {
   const left = Math.max(0, Math.round((until - now) / 1000));
   return <Text style={style}>{`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`}</Text>;
 }
-const EDGE = { top: 60, right: 50, bottom: 60, left: 50 };
+// Room for the pins (photo + name label) and the buttons over the map.
+const EDGE = { top: 110, right: 70, bottom: 120, left: 70 };
 
 const toLL = (p: { lat: number; lng: number }): LatLng => ({ latitude: p.lat, longitude: p.lng });
 
@@ -137,9 +142,9 @@ export default function LiveTripScreen({ route, navigation }: Props) {
   const { rideId } = route.params;
   const insets = useSafeAreaInsets();
   const contact = useContactActions();
+  const { user } = useAuth();
   const mapRef = useRef<MapView>(null);
   const socketRef = useRef<Socket | null>(null);
-  const fittedRef = useRef(false);
 
   const [data, setData] = useState<LiveData | null>(null);
   const [error, setError] = useState("");
@@ -390,15 +395,39 @@ export default function LiveTripScreen({ route, navigation }: Props) {
     }
   }
 
-  // Reframe once, when the car's first live position arrives (onMapReady
-  // already framed the route). Later moves don't fight the user's panning.
-  const hasCar = !!carPos;
+  // Reframe as each person first shows up (the car, me, each passenger), so
+  // everyone is in view. Later moves don't fight the user's panning.
+  const seen = (carPos ? 1 : 0) + (myPos ? 1 : 0) + Object.keys(riderPos).length;
+  const seenRef = useRef(0);
   useEffect(() => {
-    if (!hasCar || fittedRef.current) return;
-    fittedRef.current = true;
+    if (seen <= seenRef.current) return;
+    seenRef.current = seen;
     fitAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasCar]);
+  }, [seen]);
+
+  // Follow everyone as they move, like WhatsApp live location, until the
+  // user pans the map themselves; "Sab dikhao" turns following back on.
+  const [follow, setFollow] = useState(true);
+  const lastFollowFit = useRef(0);
+  const moveKey = [carPos?.at, myPos?.at, ...Object.values(riderPos).map((p) => p.at)].join(",");
+  useEffect(() => {
+    if (!follow || Date.now() - lastFollowFit.current < 6000) return;
+    lastFollowFit.current = Date.now();
+    fitAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moveKey, follow]);
+
+  // People on the map right now (me included), for the chip over the map.
+  const liveCount =
+    (carPos ? 1 : 0) +
+    (role === "passenger" && myPos ? 1 : 0) +
+    (role === "driver" ? data?.passengers.filter((r) => riderPos[r.userId]).length ?? 0 : 0);
+
+  function focus(p: { lat: number; lng: number }) {
+    setFollow(false); // looking at one person: stop re-framing everyone
+    mapRef.current?.animateToRegion({ ...toLL(p), latitudeDelta: 0.01, longitudeDelta: 0.01 }, 400);
+  }
 
   function sendStatus(code: string) {
     const socket = socketRef.current;
@@ -433,10 +462,11 @@ export default function LiveTripScreen({ route, navigation }: Props) {
           ref={mapRef}
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}
-          showsUserLocation={phase === "live" && !permDenied}
+          showsUserLocation={false}
           showsMyLocationButton={false}
           toolbarEnabled={false}
           onMapReady={fitAll}
+          onPanDrag={() => follow && setFollow(false)}
         >
           {line.length >= 2 && <Polyline coordinates={line} strokeColor={colors.accent} strokeWidth={4} />}
           {toLLd && (
@@ -465,38 +495,61 @@ export default function LiveTripScreen({ route, navigation }: Props) {
               const p = riderPos[r.userId];
               if (!p) return null;
               return (
-                <Marker key={`r-${r.userId}`} coordinate={toLL(p)} anchor={{ x: 0.5, y: 0.5 }} title={r.name} description={timeAgo(p.at, now)}>
-                  <View style={styles.riderPin}>
-                    <Text style={styles.riderPinText}>{(r.name ?? "?").charAt(0).toUpperCase()}</Text>
-                  </View>
+                <Marker key={`r-${r.userId}`} coordinate={toLL(p)} anchor={{ x: 0.5, y: 0.32 }} zIndex={15}>
+                  <PersonPin
+                    name={r.name}
+                    photo={r.photo}
+                    label={(r.name ?? "Passenger").split(" ")[0]}
+                    color={PERSON_COLORS.rider}
+                    stale={now - p.at > STALE_MS}
+                  />
                 </Marker>
               );
             })}
+          {role === "passenger" && myPos && (
+            <Marker coordinate={toLL(myPos)} anchor={{ x: 0.5, y: 0.32 }} zIndex={18}>
+              <PersonPin name={user?.name} photo={user?.photo} label="Aap" color={PERSON_COLORS.me} stale={!sharing} />
+            </Marker>
+          )}
           {carPos && (
-            <Marker coordinate={toLL(carPos)} anchor={{ x: 0.5, y: 0.5 }} title={role === "driver" ? "Aap" : data.driver.name} zIndex={20}>
-              {/* Arrow shows the direction of travel; the car icon stays upright. */}
-              <View style={styles.carWrap}>
-                {carPos.heading != null && carPos.heading >= 0 && (
-                  <View style={[styles.headingRing, { transform: [{ rotate: `${carPos.heading}deg` }] }]}>
-                    <View style={styles.headingArrow} />
-                  </View>
-                )}
-                <View style={styles.carPin}>
-                  <CarIcon size={18} color={colors.white} />
-                </View>
-              </View>
+            <Marker coordinate={toLL(carPos)} anchor={{ x: 0.5, y: 0.32 }} zIndex={20}>
+              {/* Arrow around the photo shows the direction of travel. */}
+              <PersonPin
+                name={data.driver.name}
+                photo={data.driver.photo}
+                label={role === "driver" ? "Aap" : (data.driver.name ?? "Driver").split(" ")[0]}
+                color={PERSON_COLORS.driver}
+                stale={role === "passenger" && now - carPos.at > STALE_MS}
+                car
+                heading={carPos.heading}
+              />
             </Marker>
           )}
         </MapView>
 
         <View style={[styles.connChip, connected ? styles.connOn : styles.connOff]}>
           <View style={[styles.connDot, { backgroundColor: connected ? colors.accent : colors.amber }]} />
-          <Text style={styles.connText}>{connected ? "Live" : "Connect ho raha hai…"}</Text>
+          <Text style={styles.connText}>
+            {!connected
+              ? "Connect ho raha hai…"
+              : phase !== "live"
+              ? "Live trip"
+              : `Live · ${liveCount} ${liveCount === 1 ? "insaan" : "log"} map par`}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.recenter} onPress={fitAll}>
-          <PinIcon size={16} color={colors.accentDark} />
-          <Text style={styles.recenterText}>Sab dikhao</Text>
-        </TouchableOpacity>
+        {!follow && (
+          <TouchableOpacity
+            style={styles.recenter}
+            onPress={() => {
+              setFollow(true);
+              lastFollowFit.current = Date.now();
+              fitAll();
+            }}
+          >
+            <PinIcon size={16} color={colors.accentDark} />
+            <Text style={styles.recenterText}>Sab dikhao</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView
@@ -549,6 +602,12 @@ export default function LiveTripScreen({ route, navigation }: Props) {
             myPoint={myPoint}
             driverStatus={driverStatus}
             approach={approach && now - approach.at < 15 * 60_000 ? approach : null}
+            live={phase === "live"}
+            myPos={myPos}
+            sharing={sharing && !permDenied}
+            me={{ name: user?.name, photo: user?.photo }}
+            onFocus={focus}
+            onToggleShare={() => setSharing((v) => !v)}
             onChat={() => data.me && navigation.navigate("Chat", { bookingId: data.me.bookingId, otherUserName: data.driver.name })}
             onCall={() => data.me && contact.call(data.me.bookingId, data.driver.name)}
           />
@@ -559,7 +618,8 @@ export default function LiveTripScreen({ route, navigation }: Props) {
             points={points}
             riderPos={riderPos}
             statuses={statuses}
-            onFocus={(p) => mapRef.current?.animateToRegion({ ...toLL(p), latitudeDelta: 0.01, longitudeDelta: 0.01 }, 400)}
+            myPos={myPos}
+            onFocus={focus}
             onChat={(r) => navigation.navigate("Chat", { bookingId: r.bookingId, otherUserName: r.name })}
             onCall={(r) => contact.call(r.bookingId, r.name)}
           />
@@ -590,6 +650,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
               })}
             </View>
 
+            {role === "driver" && (
             <TouchableOpacity style={styles.shareRow} onPress={() => setSharing((v) => !v)} activeOpacity={0.8}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.shareTitle}>Meri live location</Text>
@@ -605,6 +666,7 @@ export default function LiveTripScreen({ route, navigation }: Props) {
                 <View style={[styles.switchThumb, sharing && styles.switchThumbOn]} />
               </View>
             </TouchableOpacity>
+            )}
 
             {role === "driver" && (
               <TouchableOpacity style={[styles.shareRow, { marginTop: spacing.sm }]} onPress={() => setVoiceOn((v) => !v)} activeOpacity={0.8}>
@@ -618,6 +680,19 @@ export default function LiveTripScreen({ route, navigation }: Props) {
               </TouchableOpacity>
             )}
 
+            {role === "driver" &&
+              canCompleteTrip(data.ride.departureAt, data.ride.status, data.passengers.length, now) && (
+                <TouchableOpacity
+                  style={styles.doneBtn}
+                  onPress={() =>
+                    confirmCompleteTrip(rideId, data.passengers.reduce((n, r) => n + r.seats, 0), () =>
+                      navigation.replace("DriverRides")
+                    )
+                  }
+                >
+                  <Text style={styles.doneText}>✓  Trip poori ho gayi</Text>
+                </TouchableOpacity>
+              )}
             {role === "driver" && (
               <Text style={styles.safety}>
                 Gaadi chalate waqt phone mat chalao. Pickup par pahunchna aur passengers ka aana app apne aap pata karke sabko bata deta hai.
@@ -706,6 +781,12 @@ function PassengerPanel({
   myPoint,
   driverStatus,
   approach,
+  live,
+  myPos,
+  sharing,
+  me,
+  onFocus,
+  onToggleShare,
   onChat,
   onCall,
 }: {
@@ -715,6 +796,12 @@ function PassengerPanel({
   myPoint?: PickupPoint;
   driverStatus?: TripStatus;
   approach: { distanceM: number } | null;
+  live: boolean;
+  myPos: Pos | null;
+  sharing: boolean;
+  me: { name?: string; photo?: string | null };
+  onFocus: (p: Pos) => void;
+  onToggleShare: () => void;
   onChat: () => void;
   onCall: () => void;
 }) {
@@ -725,8 +812,54 @@ function PassengerPanel({
   const v = data.vehicle;
   const dist = driverPos && myPoint ? distanceMeters(toLL(driverPos), toLatLng(myPoint)) : null;
   const stale = driverPos ? now - driverPos.at > STALE_MS : false;
+  const apart = driverPos && myPos ? distanceMeters(toLL(driverPos), toLL(myPos)) : null;
   return (
     <>
+      {live && (
+        <View style={styles.card}>
+          <Text style={styles.sectionLabelTight}>Live location</Text>
+          <PersonRow
+            first
+            name={data.driver.name}
+            photo={data.driver.photo}
+            color={PERSON_COLORS.driver}
+            title={`${data.driver.name ?? "Driver"} · Driver`}
+            live={!driverPos ? "off" : stale ? "stale" : "live"}
+            status={
+              !driverPos
+                ? "Abhi location share nahi ki"
+                : stale
+                ? `Aakhri update ${formatTime(new Date(driverPos.at))} · network slow ho sakta hai`
+                : `Live · update ${timeAgo(driverPos.at, now)}`
+            }
+            right={apart !== null ? <Text style={styles.apart}>aapse{"\n"}{formatDistance(apart)}</Text> : undefined}
+            onPress={driverPos ? () => onFocus(driverPos) : undefined}
+          />
+          <PersonRow
+            name={me.name}
+            photo={me.photo}
+            color={PERSON_COLORS.me}
+            title="Aap"
+            live={sharing && myPos ? "live" : "off"}
+            status={
+              sharing
+                ? myPos
+                  ? "Live · sirf aapke driver ko dikh rahi hai"
+                  : "Aapki location dhoondh rahe hain…"
+                : "Sharing band hai, driver ko nahi dikh rahi"
+            }
+            right={
+              <TouchableOpacity onPress={onToggleShare} hitSlop={8}>
+                <Text style={[styles.shareToggle, !sharing && { color: colors.accentDark }]}>
+                  {sharing ? "Band karo" : "Share karo"}
+                </Text>
+              </TouchableOpacity>
+            }
+            onPress={myPos ? () => onFocus(myPos) : undefined}
+          />
+        </View>
+      )}
+
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={{ flex: 1 }}>
@@ -813,6 +946,7 @@ function DriverPanel({
   points,
   riderPos,
   statuses,
+  myPos,
   onFocus,
   onChat,
   onCall,
@@ -822,6 +956,7 @@ function DriverPanel({
   points: PickupPoint[];
   riderPos: Record<string, Pos>;
   statuses: Record<string, TripStatus>;
+  myPos: Pos | null;
   onFocus: (p: Pos) => void;
   onChat: (r: Rider) => void;
   onCall: (r: Rider) => void;
@@ -844,8 +979,9 @@ function DriverPanel({
         const dist = pos && pt ? distanceMeters(toLL(pos), toLatLng(pt)) : null;
         return (
           <View key={r.bookingId} style={[styles.riderRow, idx > 0 && styles.riderRowBorder]}>
-            <View style={styles.riderAvatar}>
-              <Text style={styles.riderAvatarText}>{(r.name ?? "?").charAt(0).toUpperCase()}</Text>
+            <View>
+              <Avatar name={r.name} photo={r.photo} size={40} color={PERSON_COLORS.rider} />
+              {pos && <View style={[styles.liveDot, now - pos.at > STALE_MS && { backgroundColor: colors.amber }]} />}
             </View>
             <TouchableOpacity style={{ flex: 1 }} disabled={!pos} onPress={() => pos && onFocus(pos)}>
               <Text style={styles.cardTitle} numberOfLines={1}>
@@ -860,7 +996,7 @@ function DriverPanel({
                 {pos
                   ? dist !== null && dist < 80
                     ? `Pickup point par hai · ${timeAgo(pos.at, now)}`
-                    : `Pickup se ${formatDistance(dist ?? 0)} door · ${timeAgo(pos.at, now)}`
+                    : `Pickup se ${formatDistance(dist ?? 0)} door${myPos ? ` · aapse ${formatDistance(distanceMeters(toLL(pos), toLL(myPos)))}` : ""} · ${timeAgo(pos.at, now)}`
                   : "Location share nahi ki"}
               </Text>
             </TouchableOpacity>
@@ -896,6 +1032,27 @@ const styles = StyleSheet.create({
   connOn: {},
   connOff: {},
   connDot: { width: 8, height: 8, borderRadius: 4 },
+  doneBtn: {
+    marginTop: spacing.lg,
+    paddingVertical: 14,
+    borderRadius: radii.md,
+    backgroundColor: colors.accent,
+    alignItems: "center",
+  },
+  doneText: { fontFamily: fonts.bold, fontSize: 14.5, color: colors.white },
+  apart: { fontFamily: fonts.bold, fontSize: 12, color: colors.ink700, textAlign: "right" },
+  shareToggle: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.danger },
+  liveDot: {
+    position: "absolute",
+    right: -1,
+    bottom: -1,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: "#22C55E",
+    borderWidth: 2,
+    borderColor: colors.white,
+  },
   connText: { fontFamily: fonts.bold, fontSize: 11.5, color: colors.ink700 },
   recenter: {
     position: "absolute",

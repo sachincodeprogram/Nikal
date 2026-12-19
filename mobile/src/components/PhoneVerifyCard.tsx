@@ -113,7 +113,7 @@ export default function PhoneVerifyCard() {
       await api.post("/users/me/phone", { idToken });
       await refreshMe();
       setConfirmation(null);
-      Alert.alert("Mobile number verified", "Thank you. Your mobile number has been verified successfully.");
+      Alert.alert("Mobile number verified", "Shukriya! Aapka mobile number verify ho gaya.");
     } catch (err: any) {
       const message =
         err?.response?.data?.message ??

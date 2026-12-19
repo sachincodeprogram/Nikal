@@ -1,5 +1,5 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,7 @@ import { api } from "../api/client";
 import { BikeIcon, CalendarIcon, IdCardIcon, CarIcon, ClockIcon, MegaphoneIcon, PinIcon, PlusCircleIcon, XIcon } from "../components/icons";
 import LocationAutocomplete, { Place } from "../components/LocationAutocomplete";
 import PickupPointPicker, { DraftPickupPoint } from "../components/PickupPointPicker";
-import RideMap from "../components/RideMap";
+import RideMap, { RouteChoice, RouteChoiceList } from "../components/RideMap";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useFreshUser } from "../utils/useFreshUser";
 import { useKycGate } from "../components/KycGate";
@@ -99,6 +99,7 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
   const [suggestion, setSuggestion] = useState<PriceSuggestion | null>(null);
   // Which of Google's alternative roads the driver picked (no stops yet).
   const [routeIndex, setRouteIndex] = useState(0);
+  const repeatRoutePicked = useRef(false);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [priceTouched, setPriceTouched] = useState(!!repeat);
   const [autoConfirm, setAutoConfirm] = useState(repeat ? repeat.approval === "auto" : true);
@@ -114,6 +115,26 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
   const routeOptions = suggestion?.routes?.length ? suggestion.routes : suggestion ? [suggestion] : [];
   const priceSuggestion: RouteOption | null = routeOptions[routeIndex] ?? routeOptions[0] ?? null;
   const route = fromLatLng && toLatLng ? routeLine(priceSuggestion?.polyline, fromLatLng, toLatLng) : undefined;
+  // Google's alternative roads, to pick on the map. Only while no stop along
+  // the way is placed: with stops the route goes through them.
+  const canChooseRoute =
+    !!from && routeOptions.length > 1 && pickupPoints.every((p) => coordKey(p) === coordKey(from));
+  const routeChoices: RouteChoice[] | undefined =
+    canChooseRoute && fromLatLng && toLatLng
+      ? routeOptions.map((r, i) => ({
+          line: routeLine(r.polyline, fromLatLng, toLatLng),
+          title: r.durationMin ? hoursLabel(r.durationMin) : `Route ${i + 1}`,
+          subtitle: [
+            `${Math.round(r.distanceKm)} km`,
+            r.summary ? `via ${r.summary}` : null,
+            `₹${r.min}-₹${r.max} / seat`,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          tag: i === 0 ? "Fastest" : undefined,
+        }))
+      : undefined;
+  const [mapOpen, setMapOpen] = useState(false);
   // The stops, as a set (order-free): the route is fetched again when one is
   // added, moved or removed, not when they are just put in order.
   const viaKey = pickupPoints.map(coordKey).sort().join("|");
@@ -190,7 +211,14 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
           const options = data.routes?.length ? data.routes : [data];
           // Stops along the way give one route through them; a stop only at
           // the start keeps the road the driver picked.
-          const index = Math.min(routeIndex, options.length - 1);
+          let index = Math.min(routeIndex, options.length - 1);
+          // Ride again: the road the original ride took, by its length.
+          if (repeat?.distanceKm && !repeatRoutePicked.current && options.length > 1) {
+            repeatRoutePicked.current = true;
+            const diff = (o: RouteOption) => Math.abs(o.distanceKm - repeat.distanceKm!);
+            const best = options.reduce((b, o, i) => (diff(o) < diff(options[b]) ? i : b), 0);
+            if (diff(options[best]) <= 3) index = best;
+          }
           if (index !== routeIndex) setRouteIndex(index);
           const chosen = options[index];
           if (!priceTouched) setPricePerSeat(chosen.recommended);
@@ -323,9 +351,12 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
             ? "Passengers ki booking turant confirm hogi, aapko notification aayega."
             : "Har request par aapko notification aayega, My Published Rides me approve karna."),
         [
-          { text: "Home", onPress: () => navigation.navigate("Home") },
-          { text: "Meri rides dekho", onPress: () => navigation.navigate("DriverRides") },
-        ]
+          { text: "Home", onPress: () => navigation.popTo("Home") },
+          { text: "Meri rides dekho", onPress: () => navigation.replace("DriverRides") },
+        ],
+        // Closing the message also leaves the form, so the same ride is not
+        // published twice by mistake.
+        { cancelable: true, onDismiss: () => navigation.popTo("Home") }
       );
     } else if (successCount > 0) {
       Alert.alert(
@@ -420,7 +451,12 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
             <PinIcon size={15} color={colors.accentDark} />
           </View>
           <View style={{ flex: 1 }}>
-            <LocationAutocomplete placeholder="From (jagah ka naam)" initialValue={repeat?.from.name} onSelect={setFrom} />
+            <LocationAutocomplete
+              placeholder="From (kahan se nikloge?)"
+              initialValue={repeat?.from.name}
+              onSelect={setFrom}
+              currentLocation
+            />
           </View>
         </View>
 
@@ -435,40 +471,6 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
           </View>
         </View>
       </View>
-
-      {from && to && routeOptions.length > 1 && pickupPoints.every((p) => coordKey(p) === coordKey(from)) && (
-        <>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Route chuno</Text>
-            <Text style={styles.labelHint}>{routeOptions.length} raste</Text>
-          </View>
-          <Text style={styles.helperText}>Jis raste se jaoge woh chuno. Stops isi raste ke shehron me lagao.</Text>
-          <View style={styles.routeOptions}>
-            {routeOptions.map((r, i) => {
-              const active = i === routeIndex;
-              return (
-                <TouchableOpacity
-                  key={i}
-                  style={[styles.routeOption, active && styles.routeOptionActive]}
-                  onPress={() => chooseRoute(i)}
-                  activeOpacity={0.8}
-                >
-                  <View style={[styles.radio, active && styles.radioActive]}>{active && <View style={styles.radioDot} />}</View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.routeOptionTitle} numberOfLines={1}>
-                      {r.summary ? `via ${r.summary}` : `Route ${i + 1}`}
-                    </Text>
-                    <Text style={styles.routeOptionMeta}>
-                      {Math.round(r.distanceKm)} km{r.durationMin ? ` · ${hoursLabel(r.durationMin)}` : ""} · ₹{r.min}-₹{r.max} / seat
-                    </Text>
-                  </View>
-                  {i === 0 && <Text style={styles.routeOptionTag}>Fastest</Text>}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </>
-      )}
 
       <View style={styles.labelRow}>
         <Text style={styles.label}>Stops (pickup & drop)</Text>
@@ -501,7 +503,33 @@ export default function PublishRideScreen({ navigation, route: navRoute }: Props
               description: clockAt(hour, minute, p.offsetMin),
             }))}
             onSelect={(key) => setEditingId(key)}
+            expandTitle={routeChoices ? "Route chuno aur stops dekho" : undefined}
+            routeChoices={routeChoices}
+            routeIndex={routeIndex}
+            onSelectRoute={chooseRoute}
+            expanded={mapOpen}
+            onExpandedChange={setMapOpen}
           />
+
+          {suggestionLoading && !priceSuggestion && (
+            <View style={styles.routeUpdating}>
+              <ActivityIndicator size="small" color={colors.accent} />
+              <Text style={styles.pickupMeta}>Raste dhoondh rahe hain…</Text>
+            </View>
+          )}
+
+          {routeChoices && (
+            <View style={styles.routePick}>
+              <View style={styles.routePickHead}>
+                <Text style={styles.routePickTitle}>Aapka route kaunsa hai?</Text>
+                <TouchableOpacity onPress={() => setMapOpen(true)} hitSlop={8}>
+                  <Text style={styles.routePickLink}>Map par chuno</Text>
+                </TouchableOpacity>
+              </View>
+              <RouteChoiceList choices={routeChoices} index={routeIndex} onSelect={chooseRoute} />
+              <Text style={styles.routePickHint}>Jis raste se jaoge woh chuno. Stops isi raste ke shehron me lagao.</Text>
+            </View>
+          )}
 
           {pickupPoints.map((p, i) => {
             const toStop = fareToStop(p);
@@ -897,24 +925,11 @@ const styles = StyleSheet.create({
   pickupAddText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.accentDark },
   pickupQuickBtn: { paddingVertical: 8, alignItems: "center" },
   pickupQuickText: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accent },
-  routeOptions: { gap: spacing.sm },
-  routeOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    padding: spacing.md,
-  },
-  routeOptionActive: { borderColor: colors.accent, backgroundColor: colors.accentTint },
-  routeOptionTitle: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink900 },
-  routeOptionMeta: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: 2 },
-  routeOptionTag: { fontFamily: fonts.bold, fontSize: 10.5, color: colors.accentDark, textTransform: "uppercase" },
-  radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.ink300, alignItems: "center", justifyContent: "center" },
-  radioActive: { borderColor: colors.accent },
-  radioDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
+  routePick: { marginTop: spacing.sm, paddingHorizontal: spacing.sm, paddingBottom: spacing.xs },
+  routePickHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 2 },
+  routePickTitle: { fontFamily: fonts.extrabold, fontSize: 16, color: colors.ink900 },
+  routePickLink: { fontFamily: fonts.bold, fontSize: 12.5, color: colors.accentDark },
+  routePickHint: { fontFamily: fonts.semibold, fontSize: 11.5, color: colors.ink500, marginTop: spacing.xs },
   stopFare: { alignItems: "flex-end", marginRight: spacing.xs },
   stopFareValue: { fontFamily: fonts.extrabold, fontSize: 13, color: colors.accentDark },
   stopFareLabel: { fontFamily: fonts.semibold, fontSize: 10, color: colors.ink400 },

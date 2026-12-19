@@ -43,7 +43,7 @@ export default function AdminBookingsScreen() {
               <Text style={styles.status}>{item.status}</Text>
             </View>
             <Text style={styles.meta}>
-              {passenger?.name ?? "—"} → {driver?.name ?? "—"} · {item.seats} seat(s) · ₹{item.amount}
+              {passenger?.name ?? "—"} → {driver?.name ?? "—"} · {item.seats} {item.seats === 1 ? "seat" : "seats"} · ₹{item.amount}
             </Text>
           </View>
         );

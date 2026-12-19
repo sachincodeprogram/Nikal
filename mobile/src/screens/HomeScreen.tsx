@@ -14,6 +14,7 @@ import {
   UserIcon,
 } from "../components/icons";
 import { useKycGate } from "../components/KycGate";
+import LiveTripBanner from "../components/LiveTripBanner";
 import UnreadBadge from "../components/UnreadBadge";
 import { useAuth } from "../context/AuthContext";
 import { useUnread } from "../context/UnreadContext";
@@ -100,6 +101,8 @@ export default function HomeScreen({ navigation }: Props) {
         </View>
       </View>
 
+      <LiveTripBanner onOpen={(rideId) => navigation.navigate("LiveTrip", { rideId })} />
+
       <LinearGradient colors={["#00957F", "#00655C"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
         <Text style={styles.heroKicker}>Passenger</Text>
         <Text style={styles.heroTitle}>Search a ride</Text>
@@ -119,7 +122,7 @@ export default function HomeScreen({ navigation }: Props) {
             </View>
             <Text style={styles.cardTitle}>{a.label}</Text>
             <Text style={[styles.cardSub, !!unreadOn[a.screen] && styles.cardSubUnread]}>
-              {unreadOn[a.screen] ? `${unreadOn[a.screen]} naya message` : a.sub}
+              {unreadOn[a.screen] ? `${unreadOn[a.screen]} ${unreadOn[a.screen] === 1 ? "naya message" : "naye message"}` : a.sub}
             </Text>
           </TouchableOpacity>
         ))}

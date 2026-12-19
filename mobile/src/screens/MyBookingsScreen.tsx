@@ -3,7 +3,8 @@ import { useRefreshOnFocus } from "../utils/useRefreshOnFocus";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { api } from "../api/client";
-import { ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
+import EmptyState from "../components/EmptyState";
+import { TicketIcon, ChatIcon, CheckIcon, ClockIcon, DotsIcon, FlagIcon, PinIcon, StarIcon, XIcon } from "../components/icons";
 import { formatTime, liveTripAvailable, liveTripOpen, openDirections, pickupTime } from "../utils/geo";
 import UserActionsSheet from "../components/UserActionsSheet";
 import { CallButton, useContactActions } from "../components/ContactActions";
@@ -42,13 +43,21 @@ function canCancel(b: Booking) {
 
 export default function MyBookingsScreen({ navigation }: Props) {
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [loadState, setLoadState] = useState<"loading" | "error" | "done">("loading");
   const [actionsFor, setActionsFor] = useState<Booking | null>(null);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const unread = useUnread();
   const contact = useContactActions();
 
   const load = useCallback(() => {
-    api.get("/bookings/mine").then(({ data }) => setBookings(data));
+    api
+      .get("/bookings/mine")
+      .then(({ data }) => {
+        setBookings(data);
+        setLoadState("done");
+      })
+      // Keep what is on screen if a refresh fails; only an empty screen shows the error.
+      .catch(() => setLoadState((s) => (s === "done" ? s : "error")));
   }, []);
   useRefreshOnFocus(load);
 
@@ -65,9 +74,18 @@ export default function MyBookingsScreen({ navigation }: Props) {
 
   if (bookings.length === 0) {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>Abhi koi booking nahi hai.</Text>
-      </View>
+      <EmptyState
+        state={loadState === "done" ? "empty" : loadState}
+        icon={<TicketIcon size={28} color={colors.accentDark} />}
+        title="Abhi koi trip nahi hai"
+        text="Jab aap koi ride book karoge, woh yahan dikhegi: driver, pickup ki jagah aur time ke saath."
+        actionLabel="Ride dhoondho"
+        onAction={() => navigation.navigate("Search")}
+        onRetry={() => {
+          setLoadState("loading");
+          load();
+        }}
+      />
     );
   }
 
@@ -166,7 +184,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
                 ) : item.status === "completed" && item.ratedByMe ? (
                   <View style={styles.footerLink}>
                     <CheckIcon size={12} color={colors.ink500} />
-                    <Text style={styles.ratedText}>Rated</Text>
+                    <Text style={styles.ratedText}>Rating di</Text>
                   </View>
                 ) : item.status === "completed" ? (
                   <TouchableOpacity
@@ -174,7 +192,7 @@ export default function MyBookingsScreen({ navigation }: Props) {
                     onPress={() => navigation.navigate("RateTrip", { bookingId: item._id, rateeName: driver?.name })}
                   >
                     <StarIcon size={13} />
-                    <Text style={styles.rateText}>Rate your driver</Text>
+                    <Text style={styles.rateText}>Driver ko rating do</Text>
                   </TouchableOpacity>
                 ) : (
                   <View />

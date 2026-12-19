@@ -117,7 +117,7 @@ export default function IdentityVerifyCard() {
         selfie: faceSelfie,
       });
       await refreshMe();
-      Alert.alert("You're verified", "Your identity has been verified with your driving licence.");
+      Alert.alert("Aap verified ho", "Driving licence se aapki pehchaan verify ho gayi.");
     } catch (err: any) {
       Alert.alert("Could not verify", err?.response?.data?.message ?? err.message);
       // A failed face match usually means a poor selfie: ask for a new one.

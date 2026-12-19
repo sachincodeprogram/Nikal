@@ -16,6 +16,7 @@ import { api } from "../api/client";
 import PaginationBar from "../components/PaginationBar";
 import { colors, fonts, radii, spacing } from "../theme";
 import { KycStatus, Paginated, User, Vehicle } from "../types";
+import { showDone } from "../utils/adminFeedback";
 
 type Kind = "vehicles" | "licences";
 // The list endpoint populates the owner's name and contact.
@@ -77,26 +78,27 @@ export default function AdminDriverDocsScreen() {
 
   useFocusEffect(load);
 
-  async function runAction(request: () => Promise<unknown>) {
+  async function runAction(request: () => Promise<unknown>, done?: string) {
     try {
       await request();
+      if (done) showDone(done);
       load();
     } catch (err: any) {
       Alert.alert("Action fail hua", err?.response?.data?.message ?? err.message);
     }
   }
 
-  function confirm(title: string, onYes: () => Promise<unknown>) {
+  function confirm(title: string, onYes: () => Promise<unknown>, done: string) {
     Alert.alert(title, undefined, [
       { text: "Nahi", style: "cancel" },
-      { text: "Haan", onPress: () => runAction(onYes) },
+      { text: "Haan, verify karo", onPress: () => runAction(onYes, done) },
     ]);
   }
 
   // Android alerts show at most 3 buttons: two reasons, then "more". The first
   // step has no room for Cancel, so back/outside-tap dismisses it.
   function chooseReason(reasons: string[], onPick: (reason: string) => Promise<unknown>) {
-    const pick = (r: string) => runAction(() => onPick(r));
+    const pick = (r: string) => runAction(() => onPick(r), "Reject ho gaya. User ko wajah bata di gayi");
     Alert.alert(
       "Reject ka reason chuno",
       "Cancel karne ke liye bahar tap karo",
@@ -193,7 +195,11 @@ export default function AdminDriverDocsScreen() {
           data={vehicles?.items ?? []}
           keyExtractor={(v) => v._id}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.emptyText}>Kuch nahi mila</Text>}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>
+              {status === "pending" ? "Sab ho gaya! Koi document check karna baaki nahi." : "Kuch nahi mila"}
+            </Text>
+          }
           renderItem={({ item }) => (
             <View style={styles.card}>
               <Text style={styles.title}>
@@ -214,7 +220,8 @@ export default function AdminDriverDocsScreen() {
               {actions(
                 () =>
                   confirm(`${item.plateNo} verify karein? RC par number, insurance ki date aur plate selfie check ki?`, () =>
-                    api.patch(`/admin/vehicles/${item._id}/verify`)
+                    api.patch(`/admin/vehicles/${item._id}/verify`),
+                    `✓ ${item.plateNo} verify ho gayi`
                   ),
                 () => chooseReason(VEHICLE_REASONS, (reason) => api.patch(`/admin/vehicles/${item._id}/reject`, { reason }))
               )}
@@ -229,7 +236,11 @@ export default function AdminDriverDocsScreen() {
           data={licences?.items ?? []}
           keyExtractor={(u) => u._id}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={<Text style={styles.emptyText}>Kuch nahi mila</Text>}
+          ListEmptyComponent={
+            <Text style={styles.emptyText}>
+              {status === "pending" ? "Sab ho gaya! Koi document check karna baaki nahi." : "Kuch nahi mila"}
+            </Text>
+          }
           renderItem={({ item }) => (
             <View style={styles.card}>
               <Text style={styles.title}>{item.name}</Text>
@@ -248,7 +259,8 @@ export default function AdminDriverDocsScreen() {
               {actions(
                 () =>
                   confirm(`${item.name} ka licence verify karein? Naam, photo aur validity check ki?`, () =>
-                    api.patch(`/admin/users/${item._id}/verify-dl`)
+                    api.patch(`/admin/users/${item._id}/verify-dl`),
+                    `✓ ${item.name} ka licence verify ho gaya`
                   ),
                 () => chooseReason(LICENCE_REASONS, (reason) => api.patch(`/admin/users/${item._id}/reject-dl`, { reason }))
               )}

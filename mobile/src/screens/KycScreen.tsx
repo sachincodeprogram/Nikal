@@ -201,11 +201,11 @@ export default function KycScreen({ navigation, route }: Props) {
           <View style={styles.successBadge}>
             <CheckIcon size={20} />
           </View>
-          <Text style={styles.successTitle}>You're verified!</Text>
+          <Text style={styles.successTitle}>Aap verified ho!</Text>
           <Text style={styles.successText}>
             {mode === "driver"
-              ? "Thank you for helping keep Nikal safe. You can now publish rides."
-              : "Thank you for helping keep Nikal safe. You can now search and book rides."}
+              ? "Shukriya! Ab aap rides publish kar sakte ho."
+              : "Shukriya! Ab aap rides dhoondh aur book kar sakte ho."}
           </Text>
           <TouchableOpacity style={styles.successButton} onPress={finish}>
             <Text style={styles.successButtonText}>{next ? NEXT_LABEL[next] : "Done"}</Text>
